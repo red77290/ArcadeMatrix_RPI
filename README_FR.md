@@ -319,9 +319,11 @@ ArcadeMatrix_RPi/
 ```
 
 ### Ajouter des sprites MUGEN
-Pour obtenir des performances parfaites à 60fps et des alignements exacts de « virtual ground » sur d'immenses rosters de personnages, le moteur Fighter utilise des fichiers `.fgt` prétraités accompagnés d'un manifeste `index.txt`.
+Pour obtenir des performances parfaites à 60fps et des alignements exacts de « virtual ground » sur d'immenses rosters de personnages, le moteur Fighter utilise des fichiers `.fgt` prétraités accompagnés de manifestes `index.json` / `index.txt`.
 
-**Vous ne pouvez pas simplement déposer des images brutes dans les dossiers fighters !**
+> 💡 **Packs Prêts à l'Emploi (Sans Python) :** Téléchargez **[⬇️ `fighters_32_rpi.zip`](https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_32_rpi.zip)** (`64×32`, `128×32` & TATE vertical) ou **[⬇️ `fighters_64_rpi.zip`](https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_64_rpi.zip)** (`128×64` & `256×64` HD) et décompressez-les directement à la racine de votre partition **DATA** (`DATA:/fighters_32/` ou `DATA:/fighters_64/`).
+
+**Convertir vos propres personnages MUGEN (ne déposez pas d'images brutes directement !) :**
 Téléchargez **[`ArcadeMatrix-tools.zip`](https://github.com/red77290/ArcadeMatrix_RPI/releases/latest/download/ArcadeMatrix-tools.zip)** (sans télécharger le code source complet) et utilisez `mugen_extractor/mugen_extractor.py` (également situé dans `tools/mugen_extractor/` du dépôt) pour traiter vos personnages MUGEN.
 
 L'extracteur lira les fichiers `.sff` et `.air` de MUGEN, calculera les bounding boxes parfaites pour éviter le jitter des animations, et exportera des fichiers `.fgt` optimisés directement dans vos dossiers `fighters_32/` et `fighters_64/`.

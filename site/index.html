@@ -480,6 +480,45 @@
       box-shadow: 0 0 18px rgba(255, 0, 85, 0.45);
     }
 
+    .arch-badge.fighters {
+      background: rgba(255, 183, 3, 0.14);
+      border-color: rgba(255, 183, 3, 0.38);
+      color: #ffb703;
+    }
+
+    .sd-card.fighters-card {
+      margin-bottom: 1.5rem;
+    }
+
+    .sd-card.fighters-card:hover {
+      border-color: rgba(255, 183, 3, 0.42);
+      box-shadow: 0 15px 30px rgba(255, 183, 3, 0.11);
+    }
+
+    .fighters-btn-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 0.75rem;
+    }
+
+    @media (min-width: 640px) {
+      .fighters-btn-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    .sd-dl-btn.fighters {
+      background: linear-gradient(135deg, rgba(255, 183, 3, 0.18), rgba(255, 120, 0, 0.14));
+      border-color: rgba(255, 183, 3, 0.45);
+    }
+
+    .sd-dl-btn.fighters:hover {
+      background: #ffb703;
+      border-color: #ffb703;
+      color: #05050a;
+      box-shadow: 0 0 18px rgba(255, 183, 3, 0.45);
+    }
+
     .guide-inline-cta {
       display: inline-flex;
       align-items: center;
@@ -1436,6 +1475,24 @@
           🧰 <span data-i18n="tools_btn">Download ArcadeMatrix-tools.zip</span>
         </a>
       </div>
+
+      <div class="sd-card fighters-card">
+        <div>
+          <span class="arch-badge fighters" data-i18n="fighters_badge">DATA PARTITION • MUGEN FIGHTERS (.FGT.GZ)</span>
+          <h2 data-i18n="fighters_title">Ready-to-Use MUGEN Fighter Packs (fighters_32_rpi.zip &amp; fighters_64_rpi.zip)</h2>
+          <p data-i18n="fighters_desc">
+            Pre-extracted &amp; gzip-compressed (.fgt.gz, -95% SD space: 7.2 MB / 13 MB on DATA) Capcom vs. SNK 2 roster (84 fighters) ready to extract to the root of your DATA USB drive — no Python required.
+          </p>
+        </div>
+        <div class="fighters-btn-row">
+          <a id="dl-fighters32-link" class="sd-dl-btn fighters" href="https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_32_rpi.zip" target="_blank" rel="noopener">
+            🥊 <span data-i18n="fighters32_btn">Download fighters_32_rpi.zip (32px / TATE)</span>
+          </a>
+          <a id="dl-fighters64-link" class="sd-dl-btn fighters" href="https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_64_rpi.zip" target="_blank" rel="noopener">
+            🥊 <span data-i18n="fighters64_btn">Download fighters_64_rpi.zip (64px HD)</span>
+          </a>
+        </div>
+      </div>
     </section>
 
     <!-- TAB 2: BEGINNER'S / QUICKSTART GUIDE & TOOLS APPENDIX -->
@@ -1664,6 +1721,11 @@
         tools_title: "PC & Console Companion Tools (ArcadeMatrix-tools.zip)",
         tools_desc: "Standalone archive (no need to download the source code): Recalbox / Batocera / RetroPie sync installers & universal high-score daemon, MUGEN sprite extractor (mugen_extractor.py), and Home Assistant blueprints.",
         tools_btn: "Download ArcadeMatrix-tools.zip",
+        fighters_badge: "DATA PARTITION • MUGEN FIGHTERS (.FGT.GZ)",
+        fighters_title: "Ready-to-Use MUGEN Fighter Packs (fighters_32_rpi.zip & fighters_64_rpi.zip)",
+        fighters_desc: "Pre-extracted & gzip-compressed (.fgt.gz, -95% SD space: 7.2 MB / 13 MB on DATA) Capcom vs. SNK 2 roster (84 fighters) ready to extract to the root of your DATA USB drive — no Python required.",
+        fighters32_btn: "Download fighters_32_rpi.zip (32px / TATE)",
+        fighters64_btn: "Download fighters_64_rpi.zip (64px HD)",
         tab_guide: "Beginner's Guide",
         tools_guide_cta: "How to install & use each tool (Beginner's Guide) →"
       },
@@ -1730,6 +1792,11 @@
         tools_title: "Outils Compagnons PC & Consoles (ArcadeMatrix-tools.zip)",
         tools_desc: "Archive autonome (sans télécharger le code source) : scripts d'installation & daemon universel High-Scores pour Recalbox / Batocera / RetroPie, extracteur de sprites MUGEN (mugen_extractor.py) et blueprints Home Assistant.",
         tools_btn: "Télécharger ArcadeMatrix-tools.zip",
+        fighters_badge: "PARTITION DATA • COMBATTANTS MUGEN (.FGT.GZ)",
+        fighters_title: "Packs de Combattants MUGEN Prêts à l'Emploi (fighters_32_rpi.zip & fighters_64_rpi.zip)",
+        fighters_desc: "Roster Capcom vs. SNK 2 pré-extrait et compressé (.fgt.gz, -95 % d'espace SD : 7,2 Mo / 13 Mo sur DATA) à décompresser directement à la racine du lecteur USB DATA — sans Python.",
+        fighters32_btn: "Télécharger fighters_32_rpi.zip (32px / TATE)",
+        fighters64_btn: "Télécharger fighters_64_rpi.zip (64px HD)",
         tab_guide: "Guide Débutant",
         tools_guide_cta: "Comment installer & utiliser chaque outil (Guide Débutant) →"
       },
@@ -1796,6 +1863,11 @@
         tools_title: "Herramientas para PC y Consolas (ArcadeMatrix-tools.zip)",
         tools_desc: "Paquete independiente (sin necesidad de descargar el código fuente): instaladores y daemon universal de récords para Recalbox / Batocera / RetroPie, extractor MUGEN (mugen_extractor.py) y blueprints de Home Assistant.",
         tools_btn: "Descargar ArcadeMatrix-tools.zip",
+        fighters_badge: "PARTICIÓN DATA • LUCHADORES MUGEN (.FGT.GZ)",
+        fighters_title: "Paquetes de Luchadores MUGEN Listos para Usar (fighters_32_rpi.zip y fighters_64_rpi.zip)",
+        fighters_desc: "Plantilla Capcom vs. SNK 2 preextraída y comprimida (.fgt.gz, -95 % de espacio SD: 7,2 MB / 13 MB en DATA) lista para descomprimir en la raíz de tu unidad USB DATA — sin Python.",
+        fighters32_btn: "Descargar fighters_32_rpi.zip (32px / TATE)",
+        fighters64_btn: "Descargar fighters_64_rpi.zip (64px HD)",
         tab_guide: "Guía Principiantes",
         tools_guide_cta: "Cómo instalar y usar cada herramienta (Guía Principiantes) →"
       }
@@ -2072,7 +2144,7 @@
         s2Title: "2. Adding Media (GIFs, MUGEN Sprites & Fonts)",
         s2Items: [
           "<strong>GIFs</strong>: drop standard <code>.gif</code> files into <code>DATA:/gifs/</code> (via USB card reader, Web File Manager, or SFTP).",
-          "<strong>MUGEN Sprites</strong>: convert MUGEN characters into <code>.fgt</code> + <code>index.txt</code> using <code>mugen_extractor.py</code> (in <code>ArcadeMatrix-tools.zip</code>) and copy them into <code>DATA:/fighters_32/</code> or <code>DATA:/fighters_64/</code>.",
+          "<strong>MUGEN Sprites</strong>: download the ready-to-use <a href=\"https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_32_rpi.zip\" target=\"_blank\" rel=\"noopener\" style=\"color:#ffb703;\">fighters_32_rpi.zip</a> (32px / TATE) or <a href=\"https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_64_rpi.zip\" target=\"_blank\" rel=\"noopener\" style=\"color:#ffb703;\">fighters_64_rpi.zip</a> (64px HD) and extract directly to <code>DATA:/</code>, or convert your own with <code>mugen_extractor.py</code>.",
           "<strong>Custom Fonts</strong>: drop <code>.bdf</code> or <code>.ttf</code> font files directly into <code>DATA:/fonts/</code>."
         ],
         s3Title: "3. Appendix: PC & Console Companion Tools (ArcadeMatrix-tools.zip)",
@@ -2085,7 +2157,7 @@
           },
           {
             title: "🥊 mugen_extractor/ — Custom MUGEN Fighters (.fgt)",
-            desc: "Run <code>start_extractor.bat</code> (Windows) or <code>./start_extractor.sh</code> (Mac/Linux — auto-installs Pillow) pointing <code>--src</code> to your MUGEN <code>chars/</code> folder, then copy <code>fighters_32/</code> / <code>fighters_64/</code> onto the <code>DATA</code> partition."
+            desc: "Ready-to-use packs (no Python): <a href=\"https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_32_rpi.zip\" target=\"_blank\" rel=\"noopener\" style=\"color:#ffb703;\">fighters_32_rpi.zip</a> (32px / TATE) &amp; <a href=\"https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_64_rpi.zip\" target=\"_blank\" rel=\"noopener\" style=\"color:#ffb703;\">fighters_64_rpi.zip</a> (64px HD). To convert your own: run <code>start_extractor.bat</code> or <code>./start_extractor.sh</code> pointing <code>--src</code> to your MUGEN <code>chars/</code> folder."
           },
           {
             title: "🏠 home_assistant/ — Smart Home Blueprints (mqttdata)",
@@ -2108,7 +2180,7 @@
         s2Title: "2. Ajouter vos Médias (GIFs, Sprites MUGEN & Polices)",
         s2Items: [
           "<strong>GIFs</strong> : déposez vos fichiers <code>.gif</code> dans <code>DATA:/gifs/</code> (lecteur SD sur PC, gestionnaire Web ou SFTP).",
-          "<strong>Sprites MUGEN</strong> : convertissez vos personnages MUGEN en <code>.fgt</code> + <code>index.txt</code> avec <code>mugen_extractor.py</code> (inclus dans <code>ArcadeMatrix-tools.zip</code>) et copiez-les dans <code>DATA:/fighters_32/</code> ou <code>DATA:/fighters_64/</code>.",
+          "<strong>Sprites MUGEN</strong> : téléchargez les packs prêts à l'emploi <a href=\"https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_32_rpi.zip\" target=\"_blank\" rel=\"noopener\" style=\"color:#ffb703;\">fighters_32_rpi.zip</a> (32px / TATE) ou <a href=\"https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_64_rpi.zip\" target=\"_blank\" rel=\"noopener\" style=\"color:#ffb703;\">fighters_64_rpi.zip</a> (64px HD) à décompresser directement dans <code>DATA:/</code>, ou convertissez les vôtres avec <code>mugen_extractor.py</code>.",
           "<strong>Polices personnalisées</strong> : déposez directement vos polices <code>.bdf</code> ou <code>.ttf</code> dans <code>DATA:/fonts/</code>."
         ],
         s3Title: "3. Annexe : Utiliser les Outils Compagnons PC & Consoles (ArcadeMatrix-tools.zip)",
@@ -2121,7 +2193,7 @@
           },
           {
             title: "🥊 mugen_extractor/ — Combattants MUGEN (.fgt)",
-            desc: "Lancez <code>start_extractor.bat</code> (Windows) ou <code>./start_extractor.sh</code> (Mac/Linux — installe Pillow tout seul) vers votre dossier <code>chars/</code>, puis copiez <code>fighters_32/</code> / <code>fighters_64/</code> sur la partition <code>DATA</code>."
+            desc: "Packs prêts à l'emploi (sans Python) : <a href=\"https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_32_rpi.zip\" target=\"_blank\" rel=\"noopener\" style=\"color:#ffb703;\">fighters_32_rpi.zip</a> (32px / TATE) &amp; <a href=\"https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_64_rpi.zip\" target=\"_blank\" rel=\"noopener\" style=\"color:#ffb703;\">fighters_64_rpi.zip</a> (64px HD). Pour vos propres persos : lancez <code>start_extractor.bat</code> ou <code>./start_extractor.sh</code> vers votre dossier <code>chars/</code>."
           },
           {
             title: "🏠 home_assistant/ — Blueprints Domotiques (mqttdata)",
@@ -2144,7 +2216,7 @@
         s2Title: "2. Añadir Medios (GIFs, Sprites MUGEN y Fuentes)",
         s2Items: [
           "<strong>GIFs</strong>: copia tus archivos <code>.gif</code> en <code>DATA:/gifs/</code> (lector USB, gestor Web o SFTP).",
-          "<strong>Sprites MUGEN</strong>: convierte personajes MUGEN en <code>.fgt</code> + <code>index.txt</code> con <code>mugen_extractor.py</code> (en <code>ArcadeMatrix-tools.zip</code>) y cópialos en <code>DATA:/fighters_32/</code> o <code>DATA:/fighters_64/</code>.",
+          "<strong>Sprites MUGEN</strong>: descarga los paquetes listos para usar <a href=\"https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_32_rpi.zip\" target=\"_blank\" rel=\"noopener\" style=\"color:#ffb703;\">fighters_32_rpi.zip</a> (32px / TATE) o <a href=\"https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_64_rpi.zip\" target=\"_blank\" rel=\"noopener\" style=\"color:#ffb703;\">fighters_64_rpi.zip</a> (64px HD) y descomprímelos en <code>DATA:/</code>, o convierte los tuyos con <code>mugen_extractor.py</code>.",
           "<strong>Fuentes personalizadas</strong>: coloca fuentes <code>.bdf</code> o <code>.ttf</code> directamente en <code>DATA:/fonts/</code>."
         ],
         s3Title: "3. Anexo: Herramientas para PC y Consolas (ArcadeMatrix-tools.zip)",
@@ -2157,7 +2229,7 @@
           },
           {
             title: "🥊 mugen_extractor/ — Luchadores MUGEN (.fgt)",
-            desc: "Ejecuta <code>start_extractor.bat</code> (Windows) o <code>./start_extractor.sh</code> (Mac/Linux — instala Pillow automáticamente) apuntando a <code>chars/</code>, y copia <code>fighters_32/</code> / <code>fighters_64/</code> en la partición <code>DATA</code>."
+            desc: "Paquetes listos para usar (sin Python): <a href=\"https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_32_rpi.zip\" target=\"_blank\" rel=\"noopener\" style=\"color:#ffb703;\">fighters_32_rpi.zip</a> (32px / TATE) y <a href=\"https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_64_rpi.zip\" target=\"_blank\" rel=\"noopener\" style=\"color:#ffb703;\">fighters_64_rpi.zip</a> (64px HD). Para tus propios personajes: ejecuta <code>start_extractor.bat</code> o <code>./start_extractor.sh</code> apuntando a <code>chars/</code>."
           },
           {
             title: "🏠 home_assistant/ — Blueprints Domóticos (mqttdata)",

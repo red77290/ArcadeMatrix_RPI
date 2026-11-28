@@ -35,7 +35,7 @@ Para añadir tus propios medios, **simplemente conecta tu tarjeta SD a tu PC/Mac
 La unidad **DATA** aparecerá como una memoria USB estándar (formato exFAT):
 
 - **GIFs**: déjalos en la carpeta `gifs/`.
-- **Sprites MUGEN**: usa nuestro extractor para generar archivos `.fgt` y colócalos en `fighters_32/` o `fighters_64/`.
+- **Sprites MUGEN**: descarga los paquetes listos para usar **[`fighters_32_rpi.zip`](https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_32_rpi.zip)** (32px / TATE) o **[`fighters_64_rpi.zip`](https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_64_rpi.zip)** (64px HD) y descomprímelos directamente en la raíz de la unidad **DATA** (`DATA:/fighters_32/` o `DATA:/fighters_64/`), o usa nuestro extractor para convertir tus propios personajes.
 - **Fonts**: deja fuentes `.ttf` o `.bdf` en la carpeta `fonts/`.
 
 ## 4. Conexión de hardware

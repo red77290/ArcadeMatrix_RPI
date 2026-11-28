@@ -35,7 +35,7 @@ Pour ajouter vos propres médias, **branchez simplement votre carte SD sur votre
 Le lecteur **DATA** apparaîtra comme une clé USB standard (format exFAT) :
 
 - **GIFs** : déposez-les dans le dossier `gifs/`.
-- **Sprites MUGEN** : utilisez notre extracteur pour générer des fichiers `.fgt` et placez-les dans `fighters_32/` ou `fighters_64/`.
+- **Sprites MUGEN** : téléchargez les packs prêts à l'emploi **[`fighters_32_rpi.zip`](https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_32_rpi.zip)** (32px / TATE) ou **[`fighters_64_rpi.zip`](https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_64_rpi.zip)** (64px HD) et décompressez-les directement à la racine du lecteur **DATA** (`DATA:/fighters_32/` ou `DATA:/fighters_64/`), ou utilisez notre extracteur pour convertir vos propres personnages.
 - **Fonts** : déposez des polices `.ttf` ou `.bdf` dans le dossier `fonts/`.
 
 ## 4. Connexion matérielle

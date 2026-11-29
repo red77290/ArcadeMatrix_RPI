@@ -182,6 +182,25 @@ fn prunes_keys_not_in_schema() {
 }
 
 #[test]
+fn keeps_screen_title_outside_the_schema() {
+    let mut cfg = HashMap::new();
+    cfg.insert("count".to_string(), "5".to_string());
+    cfg.insert("screen_title".to_string(), "Living Room".to_string());
+    cfg.insert("obsolete_key".to_string(), "stale".to_string());
+    let mut s = settings_with(cfg);
+
+    let res = ConfigSanitizer::sanitize_instances(&mut s);
+    let c = &s.instances[0].config;
+
+    assert_eq!(
+        c.get("screen_title").map(String::as_str),
+        Some("Living Room")
+    );
+    assert!(!c.contains_key("obsolete_key"));
+    assert_eq!(res.keys_pruned, 1);
+}
+
+#[test]
 fn recreates_missing_rotatable_instances_referenced_by_rotation() {
     use arcadematrix::core::config::{OverlayConfig, RotationEntry};
 

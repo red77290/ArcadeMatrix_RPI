@@ -295,16 +295,28 @@ pub const WAITING_TITLE_MAX_CHARS: usize = 19;
 
 /// The engine's default name in each UI language: a screen still titled like
 /// this has no real title, so it keeps the plain CONNECTING notice.
-const DEFAULT_TITLES: [&str; 4] = ["MQTT DATA", "DONNEES MQTT", "DONNÉES MQTT", "DATOS MQTT"];
+const DEFAULT_TITLES: [&str; 3] = ["MQTT DATA", "DONNEES MQTT", "DATOS MQTT"];
 
 /// The label shown while connecting, from the screen's `screen_title`:
-/// trimmed, uppercased, cut to [`WAITING_TITLE_MAX_CHARS`], plus " INCOMING...".
+/// trimmed, uppercased (accents folded to ASCII base letters, unrenderable
+/// non-ASCII dropped), cut to [`WAITING_TITLE_MAX_CHARS`], plus " INCOMING...".
 /// Empty when there is no title or it is the engine's default name, so the
 /// i18n CONNECTING notice is used instead.
 pub fn waiting_label(screen_title: &str) -> String {
-    let title: String = screen_title
-        .trim()
-        .to_uppercase()
+    let cleaned: String = screen_title
+        .chars()
+        .map(crate::engines::dashboard::font::normalize_char)
+        .map(|c| {
+            if c.is_ascii_whitespace() {
+                ' '
+            } else {
+                c.to_ascii_uppercase()
+            }
+        })
+        .filter(|&c| c.is_ascii_graphic() || c == ' ' || c == '°')
+        .collect();
+    let title: String = cleaned
+        .trim_start()
         .chars()
         .take(WAITING_TITLE_MAX_CHARS)
         .collect();

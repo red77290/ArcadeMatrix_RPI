@@ -12,7 +12,7 @@ pub const TINY_ADVANCE: i32 = 4;
 /// Rows top to bottom; bit 2 = left pixel, bit 0 = right pixel.
 #[rustfmt::skip]
 fn glyph(c: char) -> Option<[u8; 5]> {
-    let g = match c.to_ascii_uppercase() {
+    let g = match crate::engines::dashboard::font::normalize_char(c).to_ascii_uppercase() {
         ' ' => [0b000, 0b000, 0b000, 0b000, 0b000],
         '-' => [0b000, 0b000, 0b111, 0b000, 0b000],
         '.' => [0b000, 0b000, 0b000, 0b000, 0b010],

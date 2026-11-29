@@ -224,7 +224,7 @@ fn notices_are_centred_on_128x32() {
 fn waiting_label_comes_from_screen_title() {
     assert_eq!(waiting_label("Weather"), "WEATHER INCOMING...");
     assert_eq!(waiting_label("  back yard  "), "BACK YARD INCOMING...");
-    assert_eq!(waiting_label("Météo"), "MÉTÉO INCOMING...");
+    assert_eq!(waiting_label("Météo"), "METEO INCOMING...");
     // No title, or still the engine's default name: plain CONNECTING.
     for t in [
         "",
@@ -280,6 +280,23 @@ fn waiting_label_too_wide_uses_tiny_font() {
     // 3x5 glyphs, rows 13..17, nothing clipped at the left edge.
     assert_eq!((y0, y1), (13, 17));
     assert!(x0 <= 1 && x1 <= 63, "{x0}..{x1}");
+
+    // Accented characters passed directly to tiny_font fold to their base glyph.
+    let mut accented = MockSurface::new(64, 32);
+    let mut folded = MockSurface::new(64, 32);
+    draw_notice_with(
+        &mut accented,
+        Notice::Connecting,
+        Lang::Fr,
+        "MÉTÉO EXTERIEUR...",
+    );
+    draw_notice_with(
+        &mut folded,
+        Notice::Connecting,
+        Lang::Fr,
+        "METEO EXTERIEUR...",
+    );
+    assert_eq!(accented.canvas, folded.canvas);
 }
 
 #[test]

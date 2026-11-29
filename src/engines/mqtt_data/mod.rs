@@ -290,7 +290,8 @@ pub fn notice_for(state: u8, connected_for: Option<Duration>) -> Notice {
 }
 
 /// Longest screen title (in characters) kept for the waiting label, so
-/// "<TITLE> INCOMING..." fits the ESP32's fixed 32-byte buffer too.
+/// "<TITLE><SUFFIX>" (19 + 12-byte suffix + NUL) fits the ESP32's fixed
+/// 32-byte buffer too.
 pub const WAITING_TITLE_MAX_CHARS: usize = 19;
 
 /// The engine's default name in each UI language: a screen still titled like
@@ -299,10 +300,11 @@ const DEFAULT_TITLES: [&str; 3] = ["MQTT DATA", "DONNEES MQTT", "DATOS MQTT"];
 
 /// The label shown while connecting, from the screen's `screen_title`:
 /// trimmed, uppercased (accents folded to ASCII base letters, unrenderable
-/// non-ASCII dropped), cut to [`WAITING_TITLE_MAX_CHARS`], plus " INCOMING...".
+/// non-ASCII dropped), cut to [`WAITING_TITLE_MAX_CHARS`], plus the localized
+/// [`i18n::incoming_suffix`] (" INCOMING..." / " EN COURS..." / " CARGANDO...").
 /// Empty when there is no title or it is the engine's default name, so the
 /// i18n CONNECTING notice is used instead.
-pub fn waiting_label(screen_title: &str) -> String {
+pub fn waiting_label(screen_title: &str, lang: Lang) -> String {
     let cleaned: String = screen_title
         .chars()
         .map(crate::engines::dashboard::font::normalize_char)
@@ -324,7 +326,7 @@ pub fn waiting_label(screen_title: &str) -> String {
     if title.is_empty() || DEFAULT_TITLES.contains(&title) {
         return String::new();
     }
-    format!("{} INCOMING...", title)
+    format!("{}{}", title, i18n::incoming_suffix(lang))
 }
 
 /// Draws a notice centred in the 5x7 font.
@@ -394,7 +396,8 @@ pub fn page_durations(pages: &[PageRef], seconds_of_topic: impl Fn(usize) -> u32
 
 pub struct MqttDataEngine {
     topics: Vec<String>,
-    /// "<SCREEN TITLE> INCOMING..." shown instead of CONNECTING; empty = default.
+    screen_title: String,
+    /// Localized "<SCREEN TITLE> <INCOMING...>" shown instead of CONNECTING; empty = default.
     waiting: String,
     lang: Lang,
     lang_code: String,
@@ -412,6 +415,7 @@ impl MqttDataEngine {
     pub fn new() -> Self {
         Self {
             topics: Vec::new(),
+            screen_title: String::new(),
             waiting: String::new(),
             lang: Lang::En,
             lang_code: "en".to_string(),
@@ -422,7 +426,8 @@ impl MqttDataEngine {
 
     fn read_config(&mut self, config: &dyn EngineConfig) {
         self.topics = parse_topics(&config.get_string("topics", ""));
-        self.waiting = waiting_label(&config.get_string("screen_title", ""));
+        self.screen_title = config.get_string("screen_title", "");
+        self.waiting = waiting_label(&self.screen_title, self.lang);
     }
 
     /// The notice the current page shows when it has no payload yet, or
@@ -508,9 +513,9 @@ impl Engine for MqttDataEngine {
         ctx: &mut EngineContext,
         config: &dyn EngineConfig,
     ) -> Result<(), EngineError> {
-        self.read_config(config);
         self.lang_code = ctx.config.settings.read().system.lang.clone();
         self.lang = lang_from_code(&self.lang_code);
+        self.read_config(config);
         Ok(())
     }
 
@@ -539,6 +544,7 @@ impl Engine for MqttDataEngine {
         if lang_code != self.lang_code {
             self.lang = lang_from_code(&lang_code);
             self.lang_code = lang_code;
+            self.waiting = waiting_label(&self.screen_title, self.lang);
             if let Some(s) = self.session.as_mut() {
                 s.seen_generation = u64::MAX; // relabel weather slides
             }

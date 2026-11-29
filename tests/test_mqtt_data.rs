@@ -222,9 +222,13 @@ fn notices_are_centred_on_128x32() {
 
 #[test]
 fn waiting_label_comes_from_screen_title() {
-    assert_eq!(waiting_label("Weather"), "WEATHER INCOMING...");
-    assert_eq!(waiting_label("  back yard  "), "BACK YARD INCOMING...");
-    assert_eq!(waiting_label("Météo"), "METEO INCOMING...");
+    assert_eq!(waiting_label("Weather", Lang::En), "WEATHER INCOMING...");
+    assert_eq!(
+        waiting_label("  back yard  ", Lang::En),
+        "BACK YARD INCOMING..."
+    );
+    assert_eq!(waiting_label("Météo", Lang::Fr), "METEO EN COURS...");
+    assert_eq!(waiting_label("Clima", Lang::Es), "CLIMA CARGANDO...");
     // No title, or still the engine's default name: plain CONNECTING.
     for t in [
         "",
@@ -235,13 +239,69 @@ fn waiting_label_comes_from_screen_title() {
         "Donnees MQTT",
         "Datos MQTT",
     ] {
-        assert_eq!(waiting_label(t), "", "{t:?}");
+        assert_eq!(waiting_label(t, Lang::Fr), "", "{t:?}");
     }
-    // Long titles are cut to 19 characters (fits the ESP32's 32-byte buffer).
+    // Long titles are cut to 19 characters (fits the ESP32's 32-byte buffer in every language).
     assert_eq!(
-        waiting_label("A very long screen title here"),
+        waiting_label("A very long screen title here", Lang::En),
         "A VERY LONG SCREEN INCOMING..."
     );
+    for lang in [Lang::En, Lang::Fr, Lang::Es] {
+        assert_eq!(waiting_label("0123456789012345678901234", lang).len(), 31);
+    }
+
+    // Engine renders localized waiting label from system.lang and updates it live.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let (config, dir) = test_config("127.0.0.1");
+    config.settings.write().data_mqtt.port = listener.local_addr().unwrap().port();
+    config.settings.write().system.lang = "fr".to_string();
+    let mut cfg = instance("a/one", "10");
+    cfg.insert("screen_title".to_string(), "Météo".to_string());
+    let mut engine = MqttDataEngine::new();
+    let mut actual = MockSurface::new(128, 32);
+    {
+        let mut ctx = EngineContext {
+            surface: &mut actual,
+            config: &config,
+        };
+        engine
+            .initialize(&mut ctx, &HashConfig { data: &cfg })
+            .unwrap();
+        engine.activate();
+        engine.update(&mut ctx);
+        engine.render(&mut ctx);
+    }
+    let mut expected_fr = MockSurface::new(128, 32);
+    draw_notice_with(
+        &mut expected_fr,
+        Notice::Connecting,
+        Lang::Fr,
+        "METEO EN COURS...",
+    );
+    assert_eq!(actual.canvas, expected_fr.canvas);
+
+    // Live language switch in update() refreshes self.waiting immediately.
+    config.settings.write().system.lang = "es".to_string();
+    {
+        let mut ctx = EngineContext {
+            surface: &mut actual,
+            config: &config,
+        };
+        engine.update(&mut ctx);
+        engine.render(&mut ctx);
+    }
+    let mut expected_es = MockSurface::new(128, 32);
+    draw_notice_with(
+        &mut expected_es,
+        Notice::Connecting,
+        Lang::Es,
+        "METEO CARGANDO...",
+    );
+    assert_eq!(actual.canvas, expected_es.canvas);
+
+    engine.deactivate();
+    drop(listener);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

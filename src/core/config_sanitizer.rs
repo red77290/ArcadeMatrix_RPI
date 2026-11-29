@@ -11,6 +11,10 @@ pub struct SanitizeResult {
     pub keys_pruned: u16,
 }
 
+/// Instance config keys owned by the web UI rather than an engine schema:
+/// `screen_title` is the free-form name on every screen card.
+pub const UI_KEYS: &[&str] = &["screen_title"];
+
 pub struct ConfigSanitizer;
 
 impl ConfigSanitizer {
@@ -244,8 +248,11 @@ impl ConfigSanitizer {
             // Prune keys that are no longer part of the engine schema (e.g. after an
             // OTA that removed or renamed a field). Keeps config.json aligned with the
             // current descriptor instead of carrying stale/obsolete values forever.
+            // UI-level keys that every screen card can set (not part of any engine
+            // schema) are kept too, as on ESP32.
             let before = inst.config.len();
-            inst.config.retain(|k, _| valid_keys.contains(k));
+            inst.config
+                .retain(|k, _| valid_keys.contains(k) || UI_KEYS.contains(&k.as_str()));
             let pruned = before - inst.config.len();
             if pruned > 0 {
                 result.keys_pruned += pruned as u16;

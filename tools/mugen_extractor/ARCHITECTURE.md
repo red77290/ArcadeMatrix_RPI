@@ -43,10 +43,10 @@ The **`mugen_extractor.py`** script is designed to convert fighting game charact
                                        |
                                        v
                          [ resolve_master_palette() ]
-                   - Heuristic scoring (score_palette)
-                   - Modulo Bank Expansion (16/32/64c)
-                   - Dynamic Offset Shifting
-                   - Priority to pal.defaults
+                   - Elecbyte .act reverse decode (255 - i)
+                   - SFFv1 shared initial_palette chaining
+                   - Canonical 1P & pal.defaults hierarchy
+                   - Index-collapse & all-hue wash guard
                                        |
                    +-------------------+-------------------+
                    |                                       |
@@ -140,33 +140,27 @@ The `.fgt` format is a compact, streamable binary animation format engineered fo
 
 ## 5. Palette Resolution Algorithm (`resolve_master_palette`)
 
-To ensure 100% authentic color rendering and eliminate fluorescent/neon artifacts across all MUGEN characters (arcade rips, digitized captures, and original creations):
+To guarantee authentic 1P color rendering and eliminate fluorescent/monochrome silhouettes across all MUGEN characters (arcade rips, digitized captures, and custom edits):
 
-1. **Body Reference Sprite Selection:**
-   * Prioritizes key body animation groups (`0`, `1`, `5`, `10`, `20`, `21`, `40`, `100`, `200`, `5000`).
-   * Prioritizes canonical stance frame `(0,0)`, then evaluates the frame with the maximum count of distinct pixel indices.
-   * Systematically excludes group `9000` (portraits / select icons) to avoid contamination.
+1. **Elecbyte `.act` Reverse Index Decoding (`decode_mugen_act`) & SFFv1 Shared Chaining:**
+   * In official MUGEN `SFFv1` external `.act` files (768 bytes = 256 RGB triplets), entries are stored in **reverse palette order**: entry `i` in the `.act` file maps to sprite palette index `255 - i` (with index `0` reserved for transparency).
+   * In `SFFv1Parser`, when stance sprite `(0,0)` has `same_pal != 0` (shared palette without a local `0x0C` trailer), it inherits Sprite `#0`'s `initial_palette`, and linked frames (`data_length == 0`) reuse `sprite_list[prev]`.
 
-2. **Canonical Candidate Hierarchy:**
-   * **1. Canonical SFF Palette (`sff.stand_palette`):** Embedded palette in sprite `(0,0)` of the `.sff` file validated by `0x0C` marker and anti-RLE check. Absolute priority (**+100 pts**).
-   * **2. Official DEF Palettes (`DEF(pal.defaults)`):** Palettes declared in `[Info]` `pal.defaults` (**+80 pts**).
-   * **3. Standard DEF Palettes (`DEF(pal1..12)`):** Palettes declared in `[Files]` (**+75 pts**).
-   * **4. SFF Big Portrait (`SFF(9000,1)`):** Palette of official full-size character portrait (**+70 pts**).
-   * **5. SFF First Palette (`sff.first_palette`):** First valid palette in the SFF container (**+60 pts**).
-   * **6. SFF Small Portrait (`SFF(9000,0)`):** Palette of 25x25 select icon (**+50 pts**).
-   * **7. Additional `.act` Files:** Extra palettes in character folder (**+30 pts**).
+2. **Multi-Pose Body Reference & Canonical 1P Hierarchy:**
+   * Samples pixel indices across stance `(0,0)` plus `walk`/`attack` body sprites while excluding group `9000` portraits.
+   * Ranks candidates by 1P authority (with non-standard forward `.act` files kept strictly as last-resort fallbacks):
+     * **1. Explicit Canonical 1P DEF Filenames (`Normal.act`, `Default.act`, `Classic.act`, `Original.act`):** **+220 pts**
+     * **2. `DEF(pal1) == SFF(stand)` Consensus** (when `pal.defaults` was customized to a high slot): **+215 pts**
+     * **3. Capcom 6-Button LP (`pal4 = *01.act` when `pal1 = *04.act`):** **+210 pts**
+     * **4. Primary `DEF(pal.defaults[0])`:** **+200 pts** (secondary `pal.defaults`: **+150 pts**)
+     * **5. Canonical SFF Stance Palette (`sff.stand_palette`):** **+196 pts**
+     * **6. Non-default DEF Slots / Extra Folder `.act` / SFF Fallbacks:** **+65..+130 pts**
 
-3. **Anti-Fluorescent Evaluation & Scoring Function (`score_palette`):**
-   * **Anti-RLE Filter (`is_rle_garbage`):** Immediate rejection of fake PCX palettes consisting of compressed image data (> 35% bytes $\ge 192$ and > 25% bytes $\le 15$).
-   * **Monochrome / Empty Palette Rejection:** If the palette produces only a single color shade (`u_colors <= 1`) while the sprite has multiple indices, score = **-9999**.
-   * **Residual Neon / Chroma Mask Rejection:** If more than 5% of body pixels resolve to pure primary neon colors (pure magenta `255,0,255`, pure cyan `0,255,255`, pure green `0,255,0`), the palette is rejected.
-   * **Shifted / Mostly-Black Palette Rejection:** If more than 60% of pixels in a non-trivial sprite map to pure black `(0,0,0)`, the palette is rejected.
-   * **Coverage Score Formula:**
-     $$\text{Coverage Ratio} = \min\left(1.0, \frac{\text{Unique Colors}}{\text{Unique Indices}}\right)$$
-     $$\text{Base Score} = \text{Coverage Ratio} \times 100 + \min(\text{Unique Colors}, \text{Unique Indices}) \times 2$$
-     $$\text{Luminance Bonus} = +30 \quad \text{if } 15 \le \text{Mean Luminance} \le 215$$
-     $$\text{Over/Under-exposure Penalty} = -50 \quad \text{if } L < 10 \text{ or } L > 240$$
-     * `ACT(folder)`: **+10 pts**
+3. **Structural & Perceptual Validation (`score_palette`, `[0..32]` pts or `-9999`):**
+   * **Anti-RLE Filter (`is_rle_garbage`):** Rejects compressed PCX pixel streams misidentified as palettes.
+   * **Index-Collapse Guard:** Rejects palettes where $\ge 4$ distinct non-zero sprite indices collapse onto `(0,0,0)` (`> 32%` black) or onto a single identical fill color (`> 40%` of pixels), while preserving intentional dark outfits that use 1–2 black indices.
+   * **Chroma-Key & All-Hue Monochrome Ramp Guard:** Rejects chroma-key background leaks (`> 3%` pure magenta/green/cyan) and single-hue neon FX ramps across all hues without penalizing warm Red/Orange + natural Skin 1P costumes.
+   * **Disembodied Helper & Fullscreen Cut-In Filtering:** `special1..3` and `super1..3` selection skips pure additive (`blend = A/S`) projectile helpers, `1x1` AI dummy actions, and `320x240` / `640x480` fullscreen super cut-ins.
 
 ---
 

@@ -43,10 +43,10 @@ Le script **`mugen_extractor.py`** a pour mission de convertir des personnages c
                                        |
                                        v
                          [ resolve_master_palette() ]
-                   - Scoring heuristique (score_palette)
-                   - Expansion Modulo Bank (16/32/64c)
-                   - Offset Shifting dynamique
-                   - Priorité pal.defaults
+                   - Décodage inverse .act Elecbyte (255 - i)
+                   - Chaînage SFFv1 initial_palette (same_pal)
+                   - Hiérarchie 1P canonique & pal.defaults
+                   - Garde anti-effondrement & anti-monochrome
                                        |
                    +-------------------+-------------------+
                    |                                       |
@@ -140,32 +140,27 @@ Le format `.fgt` est un format d'animation compact et streamable conçu pour min
 
 ## 5. Algorithme de Résolution des Palettes (`resolve_master_palette`)
 
-Pour garantir un rendu 100% fidèle et sans artefacts fluorescents/néon sur tous les personnages MUGEN (rips arcade, captures digitalisées et créations originales) :
+Pour garantir un rendu 1P authentique et éliminer les silhouettes fluorescentes ou monochromes sur tous les personnages MUGEN (rips arcade, captures digitalisées et créations originales) :
 
-1. **Sélection du Sprite de Référence Corps :**
-   * Priorité aux frames du corps (groupes clés `0`, `1`, `5`, `10`, `20`, `21`, `40`, `100`, `200`, `5000`).
-   * Recherche en priorité la posture d'attente canonique `(0,0)`, puis évalue la frame possédant le plus grand nombre d'indices de pixels distincts.
-   * Exclut systématiquement le groupe `9000` (portraits / icônes de sélection) afin d'éviter toute contamination.
+1. **Décodage Inverse `.act` Elecbyte (`decode_mugen_act`) & Chaînage Partagé SFFv1 :**
+   * Dans la spécification officielle MUGEN `SFFv1`, les fichiers `.act` externes (768 octets = 256 triplets RGB) sont stockés en **ordre d'index inversé** : l'entrée `i` du fichier `.act` correspond à l'index de palette `255 - i` du sprite (l'index `0` étant toujours transparent).
+   * Dans `SFFv1Parser`, lorsque le sprite de garde `(0,0)` possède `same_pal != 0` (palette partagée sans marqueur `0x0C` local), il hérite de l'`initial_palette` du Sprite `#0`, et les frames liées (`data_length == 0`) réutilisent `sprite_list[prev]`.
 
-2. **Hiérarchie Canonique des Candidats :**
-   * **1. Palette Canonique SFF (`sff.stand_palette`) :** Palette intégrée au sprite `(0,0)` dans le fichier `.sff` validée par l'octet magique `0x0C` et non-RLE. Priorité absolue (**+100 pts**).
-   * **2. Palettes Officielles DEF (`DEF(pal.defaults)`) :** Palettes déclarées dans `[Info]` `pal.defaults` de l'auteur (**+80 pts**).
-   * **3. Palettes Standard DEF (`DEF(pal1..12)`) :** Palettes déclarées dans `[Files]` (**+75 pts**).
-   * **4. Grand Portrait SFF (`SFF(9000,1)`) :** Palette du grand portrait officiel (**+70 pts**).
-   * **5. Première Palette SFF (`sff.first_palette`) :** Première palette valide du conteneur SFF (**+60 pts**).
-   * **6. Petit Portrait SFF (`SFF(9000,0)`) :** Palette de l'icône de sélection (**+50 pts**).
-   * **7. Fichiers `.act` additionnels :** Palettes présentes dans le dossier (**+30 pts**).
+2. **Échantillonnage Multi-Poses du Corps & Hiérarchie 1P Canonique :**
+   * Échantillonne les indices de pixels sur la posture `(0,0)` ainsi que sur les poses `walk`/`attack`, en excluant le groupe `9000` (portraits).
+   * Classe les candidats par autorité 1P (les rares `.act` non-standards en ordre direct restant uniquement en dernier recours) :
+     * **1. Noms 1P explicites dans le DEF (`Normal.act`, `Default.act`, `Classic.act`, `Original.act`) :** **+220 pts**
+     * **2. Consensus `DEF(pal1) == SFF(stand)`** (quand `pal.defaults` a été modifié vers un slot alternatif élevé) : **+215 pts**
+     * **3. Convention Capcom 6 boutons LP (`pal4 = *01.act` quand `pal1 = *04.act`) :** **+210 pts**
+     * **4. Slot principal `DEF(pal.defaults[0])` :** **+200 pts** (`pal.defaults` secondaires : **+150 pts**)
+     * **5. Palette SFF Canonique (`sff.stand_palette`) :** **+196 pts**
+     * **6. Autres slots DEF / fichiers `.act` du dossier / replis SFF :** **+65..+130 pts**
 
-3. **Fonction d'Évaluation & Filtrage Anti-Fluorescent (`score_palette`) :**
-   * **Filtre Anti-RLE (`is_rle_garbage`) :** Rejet immédiat des faux flux PCX où les pixels compressés sont pris pour une palette (> 35% d'octets $\ge 192$ et > 25% d'octets $\le 15$).
-   * **Rejet des palettes monochromes / vides :** Si la palette ne génère qu'une seule nuance (`u_colors <= 1`) alors que le sprite a plusieurs indices, score = **-9999**.
-   * **Rejet des masques néon / chroma résiduels :** Si plus de 5% des pixels du corps utilisent des couleurs primaires pures néon (magenta pur `255,0,255`, cyan pur `0,255,255`, vert pur `0,255,0`), la palette est rejetée.
-   * **Rejet des palettes décalées / majoritairement noires :** Si plus de 60% des pixels d'un sprite complexe sont mappés sur du noir absolu `(0,0,0)`, la palette est rejetée.
-   * **Calcul du Score de Couverture :**
-     $$\text{Coverage Ratio} = \min\left(1.0, \frac{\text{Couleurs Uniques}}{\text{Indices Uniques}}\right)$$
-     $$\text{Base Score} = \text{Coverage Ratio} \times 100 + \min(\text{Couleurs Uniques}, \text{Indices Uniques}) \times 2$$
-     $$\text{Bonus Luminance} = +30 \quad \text{si } 15 \le \text{Luminance Moyenne} \le 215$$
-     $$\text{Pénalité Sous/Sur-exposition} = -50 \quad \text{si } L < 10 \text{ ou } L > 240$$
+3. **Validation Structurelle & Perceptuelle (`score_palette`, `[0..32]` pts ou `-9999`) :**
+   * **Filtre Anti-RLE (`is_rle_garbage`) :** Rejette les flux de pixels PCX compressés pris à tort pour une palette.
+   * **Garde Anti-Effondrement d'Index :** Rejette toute palette où $\ge 4$ indices distincts du sprite s'effondrent sur `(0,0,0)` (`> 32 %` de noir) ou sur un unique triplet de remplissage identique (`> 40 %` des pixels), tout en préservant les tenues volontairement sombres utilisant 1 à 2 indices noirs.
+   * **Garde Anti-Masque Chroma & Anti-Dégradé Monochrome Toutes Teintes :** Rejette les fuites de fond chroma (`> 3 %` magenta/vert/cyan purs) et les dégradés d'effets néon à teinte unique sans pénaliser les costumes 1P chauds Rouge/Orange + Peau naturelle.
+   * **Filtrage des Helpers Déportés & Cut-Ins Plein Écran :** La sélection de `special1..3` et `super1..3` écarte les projectiles purement additifs (`blend = A/S`), les helpers invisibles `1x1` et les écrans de super plein écran `320x240` / `640x480`.
 
 
 ---

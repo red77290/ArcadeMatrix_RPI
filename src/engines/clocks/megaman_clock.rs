@@ -334,28 +334,33 @@ impl MegamanClock {
             surface.fill_rect(0, y, w, 1, 6, 10, grad);
         }
 
-        // Skyline silhouettes
-        for &(bx, bh, bw_raw) in &SKYLINE_BUILDINGS {
-            if bx >= w {
-                continue;
-            }
-            let bw = if bx + bw_raw > w { w - bx } else { bw_raw };
-            let by = (h - bh).max(0);
-            surface.fill_rect(bx, by, bw, h - by, 16, 24, 40);
-
-            let mut wx = bx + 3;
-            while wx < bx + bw - 3 {
-                let mut wy = by + 4;
-                while wy < h - 8 {
-                    if (wx + wy) % 7 == 0 {
-                        surface.draw_pixel(wx, wy, 252, 224, 0);
-                    } else if (wx + wy) % 11 == 0 {
-                        surface.draw_pixel(wx, wy, 0, 232, 216);
-                    }
-                    wy += 6;
+        // Skyline silhouettes (tiles seamlessly every 256px on ultra-wide walls)
+        let mut sky_off = 0;
+        while sky_off < w {
+            for &(bx_rel, bh, bw_raw) in &SKYLINE_BUILDINGS {
+                let bx = sky_off + bx_rel;
+                if bx >= w {
+                    continue;
                 }
-                wx += 5;
+                let bw = if bx + bw_raw > w { w - bx } else { bw_raw };
+                let by = (h - bh).max(0);
+                surface.fill_rect(bx, by, bw, h - by, 16, 24, 40);
+
+                let mut wx = bx + 3;
+                while wx < bx + bw - 3 {
+                    let mut wy = by + 4;
+                    while wy < h - 8 {
+                        if (wx + wy) % 7 == 0 {
+                            surface.draw_pixel(wx, wy, 252, 224, 0);
+                        } else if (wx + wy) % 11 == 0 {
+                            surface.draw_pixel(wx, wy, 0, 232, 216);
+                        }
+                        wy += 6;
+                    }
+                    wx += 5;
+                }
             }
+            sky_off += 256;
         }
 
         if is_portrait {
@@ -495,6 +500,7 @@ impl MegamanClock {
 
         let is_portrait = h > w;
         let is_wide_tall = h >= 48;
+        let is_base_128x32 = w == 128 && h == 32;
         let ground_top = h - if is_wide_tall { GROUND_TILE_H } else { 6 };
 
         let (hour_x, min_x, pod_y) = if is_portrait {
@@ -506,6 +512,11 @@ impl MegamanClock {
         } else if is_wide_tall {
             let mid_x = w / 2;
             (mid_x - 28, mid_x + 4, 10)
+        } else if !is_base_128x32 && w >= 160 {
+            let mid_x = (w * 52) / 100;
+            (mid_x - 27, mid_x, 6)
+        } else if !is_base_128x32 && w < 96 {
+            ((w - 49).max(2), (w - 24).max(26), 6)
         } else {
             (w - 54, w - 27, 6)
         };
@@ -649,7 +660,13 @@ impl MegamanClock {
                 } else {
                     self.megaman_x += 85.0 * dt;
                     self.megaman_y = (ground_top - MEGAMAN_RUN1_H) as f32;
-                    let shoot_start_x = 18.0;
+                    let shoot_start_x = if !is_base_128x32 && w >= 160 {
+                        (hour_x - 42).max(18) as f32
+                    } else if !is_base_128x32 && w < 96 {
+                        2.0
+                    } else {
+                        18.0
+                    };
                     if self.megaman_x >= shoot_start_x {
                         self.megaman_x = shoot_start_x;
                         self.phase = Phase::HeroJump;
@@ -708,7 +725,7 @@ impl MegamanClock {
                         self.phase_timer = 0.0;
                     }
                 } else {
-                    // 128x32 horizontal: Mega Man advances straight without jumping, stops and fires Buster lemon
+                    // 128x32 / 192x32 horizontal: Mega Man stops and fires Buster lemon
                     self.megaman_y = (ground_top - MEGAMAN_SHOOT_H) as f32;
 
                     if self.phase_timer >= 0.06 && !self.bullet_active && !self.spark_active {
@@ -822,6 +839,19 @@ impl MegamanClock {
             }
         } else {
             Self::draw_mini_energy_gauge(surface, 6, 2, seconds as i32);
+            if !is_base_128x32 && w >= 160 {
+                let metool_x = w - METOOL_W - 8;
+                Self::blit_sprite(
+                    surface,
+                    &METOOL_SLEEP,
+                    METOOL_W,
+                    METOOL_H,
+                    metool_x,
+                    ground_top - METOOL_H,
+                    true,
+                    false,
+                );
+            }
         }
 
         // Mega Man rendering (appears only during minute sequence)

@@ -296,7 +296,7 @@ pub static THEMES: &[ThemeInfo] = &[
         ThemeGroup::GameClock,
         (255, 255, 255),
         (0, 0, 0),
-        (192, 64),
+        (192, 32),
         Some((64, 128)),
     ),
     theme_with_bounds(
@@ -305,7 +305,7 @@ pub static THEMES: &[ThemeInfo] = &[
         ThemeGroup::GameClock,
         (255, 255, 255),
         (0, 0, 0),
-        (192, 64),
+        (192, 32),
         Some((64, 128)),
     ),
     theme(
@@ -328,7 +328,7 @@ pub static THEMES: &[ThemeInfo] = &[
         ThemeGroup::GameClock,
         (255, 255, 255),
         (72, 176, 200),
-        (192, 64),
+        (192, 32),
         None,
     ),
     theme(
@@ -344,7 +344,7 @@ pub static THEMES: &[ThemeInfo] = &[
         ThemeGroup::GameClock,
         (255, 140, 0),
         (0, 100, 0),
-        (192, 64),
+        (192, 32),
         Some((32, 128)),
     ),
 ];

@@ -317,24 +317,34 @@ impl CastleClock {
                 false,
             );
         } else if h >= 48 {
-            // --- 256x64 Dracula's Castle Parapets ---
-            matrix.fill_rect(0, 0, w, 48, 16, 0, 24);
+            // --- Tall Dracula's Castle Parapets (256x64 base, adapts to 128x64, 192x64, 384x64) ---
+            let parapet_y = h - 16;
+            matrix.fill_rect(0, 0, w, parapet_y, 16, 0, 24);
 
-            // Blood Moon on right
-            matrix.fill_circle(216, 22, 18, 220, 40, 20);
-            matrix.fill_circle(214, 20, 15, 240, 80, 40);
+            // Blood Moon on right (`216, 22` on 256x64)
+            let moon_x = w - 40;
+            matrix.fill_circle(moon_x, 22, 18, 220, 40, 20);
+            matrix.fill_circle(moon_x - 2, 20, 15, 240, 80, 40);
 
-            // Parapets at y=48..63
+            // Parapets at y=(h-16)..(h-1)
             let stone_base = (80u8, 80u8, 96u8);
             let stone_light = (140u8, 140u8, 160u8);
             let stone_dark = (36u8, 36u8, 48u8);
 
-            matrix.fill_rect(0, 48, w, h - 48, stone_base.0, stone_base.1, stone_base.2);
+            matrix.fill_rect(
+                0,
+                parapet_y,
+                w,
+                h - parapet_y,
+                stone_base.0,
+                stone_base.1,
+                stone_base.2,
+            );
             matrix.draw_line(
                 0,
-                48,
+                parapet_y,
                 w - 1,
-                48,
+                parapet_y,
                 stone_light.0,
                 stone_light.1,
                 stone_light.2,
@@ -342,10 +352,18 @@ impl CastleClock {
 
             let mut x = 0;
             while x < w {
-                matrix.draw_line(x, 48, x, h - 1, stone_dark.0, stone_dark.1, stone_dark.2);
+                matrix.draw_line(
+                    x,
+                    parapet_y,
+                    x,
+                    h - 1,
+                    stone_dark.0,
+                    stone_dark.1,
+                    stone_dark.2,
+                );
                 matrix.draw_line(
                     x + 1,
-                    48,
+                    parapet_y,
                     x + 1,
                     h - 1,
                     stone_light.0,
@@ -355,15 +373,39 @@ impl CastleClock {
                 x += 16;
             }
 
-            // Candle Torch Stand on right (x=240, y=26..47)
-            matrix.fill_rect(240, 34, 4, 14, 140, 100, 50);
-            matrix.fill_rect(238, 30, 8, 4, 140, 100, 50);
+            // Candle Torch Stand on right (`240` on 256x64)
+            let stand_x = w - 16;
+            matrix.fill_rect(stand_x, parapet_y - 14, 4, 14, 140, 100, 50);
+            matrix.fill_rect(stand_x - 2, parapet_y - 18, 8, 4, 140, 100, 50);
 
             let flame_pal = FLAME_PALS[self.flame_frame % 3];
             let flame_pix = FLAME_PIXELS[self.flame_frame % 3];
             Self::blit_sprite(
-                matrix, flame_pal, flame_pix, FLAME_F0_W, FLAME_F0_H, 238, 20, false,
+                matrix,
+                flame_pal,
+                flame_pix,
+                FLAME_F0_W,
+                FLAME_F0_H,
+                stand_x - 2,
+                parapet_y - 28,
+                false,
             );
+
+            if w >= 320 {
+                // Symmetrical left parapet torch stand on giant ultra-wide 64px+ walls
+                matrix.fill_rect(12, parapet_y - 14, 4, 14, 140, 100, 50);
+                matrix.fill_rect(10, parapet_y - 18, 8, 4, 140, 100, 50);
+                Self::blit_sprite(
+                    matrix,
+                    flame_pal,
+                    flame_pix,
+                    FLAME_F0_W,
+                    FLAME_F0_H,
+                    10,
+                    parapet_y - 28,
+                    false,
+                );
+            }
 
             let bat_pal = BAT_PALS[self.bat_frame % 2];
             let bat_pix = BAT_PIXELS[self.bat_frame % 2];
@@ -378,30 +420,69 @@ impl CastleClock {
                 false,
             );
         } else {
-            // --- 128x32 Dungeon Floor ---
-            matrix.fill_rect(0, 0, w, 26, 0, 0, 0);
+            // --- 32px Dungeon Floor (128x32 base, adapts to 192x32, 256x32, 64x32) ---
+            let floor_y = h - 6;
+            matrix.fill_rect(0, 0, w, floor_y, 0, 0, 0);
 
             // Blood Moon in upper-left sky
             matrix.fill_circle(14, 10, 8, 220, 40, 20);
             matrix.fill_circle(13, 9, 6, 240, 80, 40);
 
-            // Brick floor at y=26..31
-            matrix.fill_rect(0, 26, w, h - 26, 116, 40, 12);
-            matrix.draw_line(0, 26, w - 1, 26, 180, 70, 20);
+            // Brick floor at y=(h-6)..(h-1)
+            matrix.fill_rect(0, floor_y, w, h - floor_y, 116, 40, 12);
+            matrix.draw_line(0, floor_y, w - 1, floor_y, 180, 70, 20);
 
             let mut x = 0;
             while x < w {
-                matrix.draw_line(x, 26, x, h - 1, 40, 16, 8);
+                matrix.draw_line(x, floor_y, x, h - 1, 40, 16, 8);
                 x += 8;
             }
 
-            // Candle Torch on right
-            matrix.fill_rect(116, 20, 2, 6, 140, 100, 50);
+            // Candle Torch on right (`116` on 128x32, `180` on 192x32)
+            let torch_x = w - 12;
+            matrix.fill_rect(torch_x, floor_y - 6, 2, 6, 140, 100, 50);
             let flame_pal = FLAME_PALS[self.flame_frame % 3];
             let flame_pix = FLAME_PIXELS[self.flame_frame % 3];
             Self::blit_sprite(
-                matrix, flame_pal, flame_pix, FLAME_F0_W, FLAME_F0_H, 113, 10, false,
+                matrix,
+                flame_pal,
+                flame_pix,
+                FLAME_F0_W,
+                FLAME_F0_H,
+                torch_x - 3,
+                floor_y - 16,
+                false,
             );
+
+            // On ultra-wide 32px ribbons (e.g. 192x32, 256x32), frame the centered clock with twin inner sconces
+            if w >= 160 {
+                let left_sconce_x = (w - 66) / 2 - 18;
+                let right_sconce_x = (w + 66) / 2 + 16;
+                matrix.fill_rect(left_sconce_x, floor_y - 6, 2, 6, 140, 100, 50);
+                Self::blit_sprite(
+                    matrix,
+                    flame_pal,
+                    flame_pix,
+                    FLAME_F0_W,
+                    FLAME_F0_H,
+                    left_sconce_x - 3,
+                    floor_y - 16,
+                    false,
+                );
+                if right_sconce_x + 8 < torch_x {
+                    matrix.fill_rect(right_sconce_x, floor_y - 6, 2, 6, 140, 100, 50);
+                    Self::blit_sprite(
+                        matrix,
+                        flame_pal,
+                        flame_pix,
+                        FLAME_F0_W,
+                        FLAME_F0_H,
+                        right_sconce_x - 3,
+                        floor_y - 16,
+                        false,
+                    );
+                }
+            }
 
             let bat_pal = BAT_PALS[self.bat_frame % 2];
             let bat_pix = BAT_PIXELS[self.bat_frame % 2];
@@ -645,7 +726,11 @@ impl CastleClock {
                         }
                     }
                 } else {
-                    let target_x = if h >= 48 { 20.0 } else { 6.0 };
+                    let target_x = if h >= 48 {
+                        ((w - 88) / 2 - 64).max(2) as f32
+                    } else {
+                        ((w - 66) / 2 - 25).max(0) as f32
+                    };
                     self.simon_x += 65.0 * dt;
                     if self.simon_x >= target_x {
                         self.simon_x = target_x;
@@ -807,8 +892,11 @@ impl CastleClock {
                 }
             }
         } else if h >= 48 {
-            // --- 256x64 Layout: Blood Red Gothic Digits Centered (scale 4 = 88px wide) ---
-            Self::draw_gothic_time(matrix, 84, 16, &time_buf, crimson, 4);
+            // --- Tall Layout: Blood Red Gothic Digits Centered (`84` on 256x64) ---
+            let (scale, tw) = if w < 96 { (2, 44) } else { (4, 88) };
+            let time_x = (w - tw) / 2;
+            let time_y = (h - 16 - 5 * scale) / 2 + 2;
+            Self::draw_gothic_time(matrix, time_x, time_y, &time_buf, crimson, scale);
 
             if self.phase != Phase::Idle {
                 if self.phase == Phase::WhipWindup {
@@ -867,8 +955,10 @@ impl CastleClock {
                 }
             }
         } else {
-            // --- 128x32 Layout: Blood Red Gothic Digits Centered (scale 3 = 66px wide) ---
-            Self::draw_gothic_time(matrix, 31, 8, &time_buf, crimson, 3);
+            // --- 32px Layout: Blood Red Gothic Digits Centered (`31` on 128x32, `63` on 192x32) ---
+            let (scale, tw, ty) = if w < 80 { (2, 44, 9) } else { (3, 66, 8) };
+            let time_x = (w - tw) / 2;
+            Self::draw_gothic_time(matrix, time_x, ty, &time_buf, crimson, scale);
 
             if self.phase != Phase::Idle {
                 if self.phase == Phase::WhipWindup {

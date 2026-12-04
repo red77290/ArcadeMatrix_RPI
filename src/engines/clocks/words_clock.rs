@@ -29,13 +29,45 @@ impl WordsClock {
     ) {
         let w = matrix.width() as i32;
         let h = matrix.height() as i32;
-        if w < 192 || h < 64 {
+        if w < 192 || h < 32 {
             super::wide_only_notice(matrix, font, scale);
             return;
         }
         matrix.clear();
 
         let (hour_words, minute_words) = spoken_time(hours, minutes, lang);
+        let now = Local::now();
+        let date = date_line(
+            now.weekday().num_days_from_sunday() as usize,
+            now.month0() as usize,
+            now.day() as i32,
+            lang,
+        );
+
+        if h < 64 {
+            let full_words = if minute_words.is_empty() {
+                hour_words
+            } else {
+                format!("{} {}", hour_words, minute_words)
+            };
+            centre(
+                matrix,
+                &full_words,
+                font,
+                1.0,
+                h * 26 / 100,
+                (255, 255, 255),
+                w,
+            );
+            let rule_w = w * 3 / 4;
+            let rule_y = h / 2;
+            for x in ((w - rule_w) / 2)..((w - rule_w) / 2 + rule_w) {
+                matrix.set_pixel(x, rule_y, ACCENT.0, ACCENT.1, ACCENT.2);
+            }
+            centre(matrix, &date, font, 1.0, h * 77 / 100, ACCENT, w);
+            return;
+        }
+
         let s = scale.max(1) as f32;
 
         centre(matrix, &hour_words, font, s, h * 22 / 100, ACCENT, w);
@@ -55,13 +87,6 @@ impl WordsClock {
             matrix.set_pixel(x, rule_y, 255, 255, 255);
         }
 
-        let now = Local::now();
-        let date = date_line(
-            now.weekday().num_days_from_sunday() as usize,
-            now.month0() as usize,
-            now.day() as i32,
-            lang,
-        );
         centre(matrix, &date, font, s, h * 80 / 100, ACCENT, w);
     }
 }

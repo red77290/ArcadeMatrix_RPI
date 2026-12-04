@@ -85,13 +85,20 @@ impl WorldMapClock {
         }
 
         let text = format!("{}:{:02}", hours, minutes);
+        let (tx, ty) = if h < 64 {
+            let (_, _, th) = font.get_pixel_map(&text, 1.0);
+            (4, (h - th - 1).max(0))
+        } else {
+            (cwscene::map_x(1, w, h), cwscene::map_y(58, h))
+        };
+        let eff_scale = if h < 64 { 1.0 } else { scale.max(1) as f32 };
         BaseRenderer::draw_text_at(
             matrix,
             &text,
             font,
-            scale.max(1) as f32,
-            cwscene::map_x(1, w, h),
-            cwscene::map_y(58, h),
+            eff_scale,
+            tx,
+            ty,
             (255, 255, 255),
             (0, 0, 0),
         );

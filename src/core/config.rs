@@ -578,11 +578,7 @@ impl MatrixConfig {
             };
             if name.eq_ignore_ascii_case("u-mapper") {
                 if chain >= 2 && chain % 2 == 0 {
-                    w = if w >= 64 {
-                        (w / 64).saturating_mul(32)
-                    } else {
-                        (w / 2).max(1)
-                    };
+                    w = (w / 2).max(1);
                     h = h.saturating_mul(2);
                 }
             } else if name.eq_ignore_ascii_case("v-mapper") {

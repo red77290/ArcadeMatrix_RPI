@@ -447,8 +447,12 @@ fn take_dirty_remote_sync_target(matching_req_id: Option<u64>) -> Option<(String
 }
 
 pub fn cancel_active_ingame_showcase(config: &Config) {
+    let had_showcase = config.producer_snapshot.load().ingame_showcase.is_some();
     config.set_ingame_showcase(None);
     config.set_sync_meta(None);
+    if had_showcase {
+        crate::core::memory::trim_heap();
+    }
     if let Some((server_url, sync_client_id)) = take_dirty_remote_sync_target(None) {
         delete_showcase_client_queue_async(server_url, sync_client_id);
     }
@@ -570,12 +574,16 @@ fn spawn_ingame_showcase_request(
                 let target_dwell = Duration::from_millis(offline_dwell_ms);
                 while launch_started.elapsed() < target_dwell {
                     if MQTT_REQUEST_ID.load(Ordering::Acquire) != req_id {
+                        drop(frames);
+                        crate::core::memory::trim_heap();
                         return;
                     }
                     let rem = target_dwell.saturating_sub(launch_started.elapsed());
                     std::thread::sleep(rem.min(Duration::from_millis(50)));
                 }
                 if MQTT_REQUEST_ID.load(Ordering::Acquire) != req_id {
+                    drop(frames);
+                    crate::core::memory::trim_heap();
                     return;
                 }
                 info!(

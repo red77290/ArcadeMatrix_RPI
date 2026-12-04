@@ -88,22 +88,36 @@ impl GifEngine {
         target_width: u32,
         target_height: u32,
     ) -> Option<Vec<(RgbImage, Duration)>> {
+        const MAX_DECODED_GIF_BYTES: usize = 64 * 1024 * 1024;
+
         let file = File::open(path).ok()?;
         let reader = std::io::BufReader::new(file);
         let decoder = image::codecs::gif::GifDecoder::new(reader).ok()?;
 
         let mut frames = Vec::new();
+        let mut total_bytes: usize = 0;
+        let bytes_per_frame = (target_width as usize)
+            .saturating_mul(target_height as usize)
+            .saturating_mul(3);
+
         use image::AnimationDecoder;
-        if let Ok(decoded_frames) = decoder.into_frames().collect_frames() {
-            for frame in decoded_frames {
-                // `frame.into_buffer()` returns an RgbaImage; composite over black so transparent
-                // pixels with white RGB backing never bleed as solid white.
-                let rgba_img = frame.clone().into_buffer();
-                let rgb_img = crate::engines::marquee::rgba_to_rgb_on_black(&rgba_img);
+        for frame_res in decoder.into_frames() {
+            let Ok(frame) = frame_res else {
+                break;
+            };
+            let (num, den) = frame.delay().numer_denom_ms();
+            // `frame.into_buffer()` consumes the frame in-place without cloning the RgbaImage;
+            // composite over black so transparent pixels with white RGB backing never bleed.
+            let rgba_img = frame.into_buffer();
+            let rgb_img = crate::engines::marquee::rgba_to_rgb_on_black(&rgba_img);
+            drop(rgba_img);
 
-                let src_w = rgb_img.width();
-                let src_h = rgb_img.height();
+            let src_w = rgb_img.width();
+            let src_h = rgb_img.height();
 
+            let canvas = if src_w == target_width && src_h == target_height {
+                rgb_img
+            } else {
                 // Compute uniform scaling preserving aspect ratio (zero distortion/stretching)
                 let (new_w, new_h) = if src_w > 0 && src_h > 0 {
                     let scale_x = target_width as f32 / src_w as f32;
@@ -122,25 +136,46 @@ impl GifEngine {
                     new_h,
                     image::imageops::FilterType::Nearest,
                 );
+                drop(rgb_img);
 
-                // Create a canvas filled with black and center the resized frame (letterboxed)
-                let mut canvas = RgbImage::new(target_width, target_height);
-                let offset_x = (target_width.saturating_sub(new_w)) / 2;
-                let offset_y = (target_height.saturating_sub(new_h)) / 2;
-                image::imageops::overlay(&mut canvas, &resized, offset_x as i64, offset_y as i64);
-
-                let (num, den) = frame.delay().numer_denom_ms();
-                let ms = if den == 0 { 0 } else { num / den };
-                let ms_clamped = if ms == 0 {
-                    100 // Standard GIF fallback for 0ms delay headers
-                } else if ms < 20 {
-                    20 // Cap at 50fps max to avoid stuttering
+                if new_w == target_width && new_h == target_height {
+                    resized
                 } else {
-                    ms
-                };
-                let delay = Duration::from_millis(ms_clamped as u64);
+                    // Create a canvas filled with black and center the resized frame (letterboxed)
+                    let mut boxed = RgbImage::new(target_width, target_height);
+                    let offset_x = (target_width.saturating_sub(new_w)) / 2;
+                    let offset_y = (target_height.saturating_sub(new_h)) / 2;
+                    image::imageops::overlay(
+                        &mut boxed,
+                        &resized,
+                        offset_x as i64,
+                        offset_y as i64,
+                    );
+                    boxed
+                }
+            };
 
-                frames.push((canvas, delay));
+            let ms = if den == 0 { 0 } else { num / den };
+            let ms_clamped = if ms == 0 {
+                100 // Standard GIF fallback for 0ms delay headers
+            } else if ms < 20 {
+                20 // Cap at 50fps max to avoid stuttering
+            } else {
+                ms
+            };
+            let delay = Duration::from_millis(ms_clamped as u64);
+
+            total_bytes = total_bytes.saturating_add(bytes_per_frame);
+            frames.push((canvas, delay));
+
+            if total_bytes >= MAX_DECODED_GIF_BYTES {
+                tracing::warn!(
+                    "[GifEngine] Truncated oversized GIF {} at {} frames ({} MB cap)",
+                    path.display(),
+                    frames.len(),
+                    MAX_DECODED_GIF_BYTES / (1024 * 1024)
+                );
+                break;
             }
         }
 

@@ -1537,10 +1537,14 @@ async function initSettings() {
       };
 
       try {
-        await API.post('/api/system', { matrix });
+        const res = await API.post('/api/system', { matrix });
         if (window.__sysConfig) window.__sysConfig.matrix = matrix;
         window.invalidateCachedEndpoint?.('/api/themes');
-        window.showToast('Hardware settings saved! The panel will restart to apply physical bus changes.', 'success');
+        if (res && res.status === 'rebooting') {
+          window.showToast('Hardware settings saved! The panel will restart to apply physical bus changes.', 'success');
+        } else {
+          window.showToast('Display settings saved and applied live!', 'success');
+        }
       } catch (e) {
         window.showToast('Failed to save HW settings', 'error');
       }

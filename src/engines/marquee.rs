@@ -146,42 +146,55 @@ impl MarqueeEngine {
     }
 
     pub fn render_image(&self, matrix: &mut dyn IDrawingSurface, image: &RgbImage) {
-        let mw = matrix.width() as u32;
-        let mh = matrix.height() as u32;
+        let mw = matrix.native_width();
+        let mh = matrix.native_height();
+        let target = matrix.unscaled();
         let iw = image.width();
         let ih = image.height();
 
-        if iw == 0 || ih == 0 {
+        if iw == 0 || ih == 0 || mw == 0 || mh == 0 {
             return;
         }
 
         match self.fit_mode.to_lowercase().as_str() {
             "stretch" => {
-                let scaled =
-                    image::imageops::resize(image, mw, mh, image::imageops::FilterType::Nearest);
-                matrix.draw_image(&scaled, 0, 0);
+                if iw == mw && ih == mh {
+                    target.draw_image(image, 0, 0);
+                } else {
+                    let scaled = image::imageops::resize(
+                        image,
+                        mw,
+                        mh,
+                        image::imageops::FilterType::Nearest,
+                    );
+                    target.draw_image(&scaled, 0, 0);
+                }
             }
             "center" => {
                 let offset_x = (mw as i32 - iw as i32) / 2;
                 let offset_y = (mh as i32 - ih as i32) / 2;
-                matrix.draw_image(image, offset_x, offset_y);
+                target.draw_image(image, offset_x, offset_y);
             }
             _ => {
-                // "fit" (default): scale to fit within (mw, mh) preserving aspect ratio
+                // "fit" (default): scale to fit within native (mw, mh) preserving aspect ratio
                 let ratio_w = mw as f32 / iw as f32;
                 let ratio_h = mh as f32 / ih as f32;
                 let ratio = ratio_w.min(ratio_h);
                 let new_w = ((iw as f32 * ratio).round() as u32).clamp(1, mw);
                 let new_h = ((ih as f32 * ratio).round() as u32).clamp(1, mh);
-                let scaled = image::imageops::resize(
-                    image,
-                    new_w,
-                    new_h,
-                    image::imageops::FilterType::Nearest,
-                );
                 let offset_x = (mw as i32 - new_w as i32) / 2;
                 let offset_y = (mh as i32 - new_h as i32) / 2;
-                matrix.draw_image(&scaled, offset_x, offset_y);
+                if new_w == iw && new_h == ih {
+                    target.draw_image(image, offset_x, offset_y);
+                } else {
+                    let scaled = image::imageops::resize(
+                        image,
+                        new_w,
+                        new_h,
+                        image::imageops::FilterType::Nearest,
+                    );
+                    target.draw_image(&scaled, offset_x, offset_y);
+                }
             }
         }
     }

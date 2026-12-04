@@ -175,10 +175,6 @@ impl DmdCache {
     pub fn get_cached_path(&self, system: &str, game: &str) -> Option<PathBuf> {
         let safe_sys = sanitize_cache_component(system);
         let safe_game = sanitize_cache_component(game);
-        let key = format!("{}/{}", safe_sys, safe_game);
-        if self.negative_cache.lock().contains(&key) {
-            return None;
-        }
 
         for ext in &[".png", ".gif", ".bmp"] {
             let local_filename = format!("{}_{}{}", safe_sys, safe_game, ext);
@@ -288,15 +284,15 @@ impl DmdCache {
         game: &str,
         title: Option<&str>,
     ) -> Option<PathBuf> {
+        if let Some(existing) = self.get_cached_path(system, game) {
+            return Some(existing);
+        }
+
         let safe_sys = sanitize_cache_component(system);
         let safe_game = sanitize_cache_component(game);
         let key = format!("{}/{}", safe_sys, safe_game);
         if self.negative_cache.lock().contains(&key) {
             return None;
-        }
-
-        if let Some(existing) = self.get_cached_path(system, game) {
-            return Some(existing);
         }
 
         let primary_folder = map_system_to_pixelcade_folder(system);
@@ -418,10 +414,6 @@ impl DmdCache {
 
     pub fn get_cached_system_path(&self, system: &str) -> Option<PathBuf> {
         let safe_sys = sanitize_cache_component(system);
-        let key = format!("system/{}", safe_sys);
-        if self.negative_cache.lock().contains(&key) {
-            return None;
-        }
 
         for ext in &[".png", ".gif", ".bmp"] {
             let candidate = self.cache_dir.join(format!("system_{}{}", safe_sys, ext));
@@ -433,14 +425,14 @@ impl DmdCache {
     }
 
     pub fn download_system_marquee(&self, system: &str) -> Option<PathBuf> {
+        if let Some(path) = self.get_cached_system_path(system) {
+            return Some(path);
+        }
+
         let safe_sys = sanitize_cache_component(system);
         let key = format!("system/{}", safe_sys);
         if self.negative_cache.lock().contains(&key) {
             return None;
-        }
-
-        if let Some(path) = self.get_cached_system_path(system) {
-            return Some(path);
         }
 
         let variants = get_system_name_variants_mapped(&self.system_mappings, system);
@@ -2134,5 +2126,44 @@ mod tests {
         assert!(cache.is_negative_cached("snes", "my_unreleased_homebrew_2026"));
 
         let _ = fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_offline_pixelcade_marquee_overrides_stale_negative_cache() {
+        let tmp_root = std::env::temp_dir().join(format!(
+            "arcadematrix_dmd_cache_offline_override_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp_root);
+        let marquees_dir = tmp_root.join("marquees");
+        let cat_dir = marquees_dir.join("_catalog");
+        fs::create_dir_all(&cat_dir).unwrap();
+        fs::write(cat_dir.join("snes.txt"), "Chrono Trigger (USA).png\n").unwrap();
+        fs::write(cat_dir.join("nintendo_super_famicom.txt"), "").unwrap();
+
+        let cache = DmdCache::new(&marquees_dir);
+        // 1. First lookup misses catalog and records key in `.negative_cache_v2`
+        assert!(cache
+            .download_marquee_with_title("snes", "smw_hack", None)
+            .is_none());
+        assert!(cache.is_negative_cached("snes", "smw_hack"));
+
+        // 2. User later copies an Offline Showcase/Pixelcade pack onto SD (`pixelcade/snes/smw_hack.png`)
+        let px_dir = tmp_root.join("pixelcade").join("snes");
+        fs::create_dir_all(&px_dir).unwrap();
+        let offline_png = px_dir.join("smw_hack.png");
+        fs::write(&offline_png, b"PNG_STUB").unwrap();
+
+        // Both `get_cached_path` and `download_marquee_with_title` must immediately resolve the local file!
+        assert_eq!(
+            cache.get_cached_path("snes", "smw_hack"),
+            Some(offline_png.clone())
+        );
+        assert_eq!(
+            cache.download_marquee_with_title("snes", "smw_hack", None),
+            Some(offline_png)
+        );
+
+        let _ = fs::remove_dir_all(&tmp_root);
     }
 }

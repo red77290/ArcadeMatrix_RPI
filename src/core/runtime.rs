@@ -383,7 +383,7 @@ impl DisplayRuntime {
         }
     }
 
-    /// Synchronously notifies the active engine of geometric display changes (Tate mode, etc.)
+    /// Synchronously notifies all initialized engines of geometric display changes (`ui_scale`, TATE mode, etc.)
     pub fn on_display_geometry_changed(
         &mut self,
         geometry: &DisplayGeometry,
@@ -391,13 +391,7 @@ impl DisplayRuntime {
     ) {
         if self.geometry_version != geometry.version {
             self.geometry_version = geometry.version;
-            if self.active_session.is_active {
-                if let Some(engine) =
-                    engine_runtime.get_active_instance(self.active_session.engine_handle)
-                {
-                    engine.on_display_geometry_changed(geometry);
-                }
-            }
+            engine_runtime.broadcast_display_geometry_changed(geometry);
         }
     }
 }

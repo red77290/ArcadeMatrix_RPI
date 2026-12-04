@@ -856,37 +856,144 @@ class RpiCompanionToolsE2ETest(unittest.TestCase):
         except ImportError:
             self.skipTest("Pillow not installed in test Python environment")
 
-        char_dir = os.path.join(self.work_dir, "chars", "ken_e2e")
+        import gzip
+
+        chars_root = os.path.join(self.work_dir, "chars")
+        char_dir = os.path.join(chars_root, "ken_e2e")
         os.makedirs(char_dir, exist_ok=True)
 
+        # Build a fighter whose SFF embedded palette is a corrupted cyan ramp,
+        # while Classic1P.act stores authentic 1P colors in official Elecbyte reverse order (dest = 255 - i)
+        # AND stores a flashy neon yellow ramp at raw .act bytes 0..47 (slots 255..240).
         spr = Image.new("P", (16, 24), 0)
-        pal = [0, 0, 0] * 256
-        pal[3:6] = [230, 40, 40]
-        pal[6:9] = [245, 220, 60]
-        spr.putpalette(pal)
+        corrupted_sff_pal = [0, 255, 255] * 256
+        corrupted_sff_pal[0:3] = [0, 0, 0]
+        spr.putpalette(corrupted_sff_pal)
         for y in range(4, 22):
             for x in range(4, 12):
-                spr.putpixel((x, y), 1)
-        for x in range(4, 12):
-            spr.putpixel((x, 4), 2)
+                spr.putpixel((x, y), 1)  # Navy/Red gi
+        for x in range(5, 11):
+            spr.putpixel((x, 4), 2)      # Blonde hair
+            spr.putpixel((x, 6), 3)      # Natural skin
+            spr.putpixel((x, 7), 3)
+            spr.putpixel((x, 21), 4)     # Dark outline
+            spr.putpixel((x, 12), 5)     # Belt
         pcx_buf = io.BytesIO()
         spr.save(pcx_buf, format="PCX")
         pcx_bytes = pcx_buf.getvalue()
 
-        sff_hdr = bytearray(512)
-        sff_hdr[0:12] = b"ElecbyteSpr\x00"
-        struct.pack_into("<I", sff_hdr, 20, 1)
-        struct.pack_into("<I", sff_hdr, 24, 512)
-        sub_hdr = struct.pack("<IIhhHHHxB", 0, len(pcx_bytes), 8, 24, 0, 0, 0, 0) + b"\x00" * 12
-        write_bytes(os.path.join(char_dir, "ken_e2e.sff"), bytes(sff_hdr) + sub_hdr + pcx_bytes)
+        fx_spr = Image.new("P", (16, 16), 0)
+        fx_spr.putpalette(corrupted_sff_pal)
+        for xy in range(2, 14):
+            fx_spr.putpixel((xy, xy), 250)
+        fx_buf = io.BytesIO()
+        fx_spr.save(fx_buf, format="PCX")
+        fx_pcx = fx_buf.getvalue()
+
+        cutin_spr = Image.new("P", (320, 240), 0)
+        cutin_spr.putpalette(corrupted_sff_pal)
+        for y in range(20, 220):
+            for x in range(20, 300):
+                cutin_spr.putpixel((x, y), 250)
+        cutin_buf = io.BytesIO()
+        cutin_spr.save(cutin_buf, format="PCX")
+        cutin_pcx = cutin_buf.getvalue()
+
+        def pack_sff(entries: list[tuple[int, int, int, int, int, int, bytes]]) -> bytes:
+            hdr = bytearray(512)
+            hdr[0:12] = b"ElecbyteSpr\x00"
+            struct.pack_into("<I", hdr, 20, len(entries))
+            struct.pack_into("<I", hdr, 24, 512)
+            out = bytearray(hdr)
+            for idx_e, (x_ax, y_ax, grp, img_n, prev_i, same_pal, raw_pcx) in enumerate(entries):
+                cur_off = len(out)
+                next_off = cur_off + 32 + len(raw_pcx) if idx_e + 1 < len(entries) else 0
+                sub = struct.pack("<IIhhHHHxB", next_off, len(raw_pcx), x_ax, y_ax, grp, img_n, prev_i, same_pal) + b"\x00" * 12
+                out.extend(sub)
+                out.extend(raw_pcx)
+            return bytes(out)
+
+        write_bytes(
+            os.path.join(char_dir, "ken_e2e.sff"),
+            pack_sff([
+                (8, 24, 0, 0, 0, 0, pcx_bytes),
+                (8, 16, 1000, 0, 0, 0, fx_pcx),
+                (160, 120, 3000, 0, 0, 0, cutin_pcx),
+            ]),
+        )
+
+        act_1p = bytearray(768)
+        for fx_slot in range(240, 256):
+            raw_i = 255 - fx_slot
+            act_1p[raw_i * 3 : raw_i * 3 + 3] = bytes((255, 255, 0))
+        authentic_map = {
+            1: (32, 64, 200),
+            2: (220, 32, 32),
+            3: (232, 184, 144),
+            4: (28, 24, 32),
+            5: (240, 240, 240),
+        }
+        for pal_idx, rgb in authentic_map.items():
+            raw_i = 255 - pal_idx
+            act_1p[raw_i * 3 : raw_i * 3 + 3] = bytes(rgb)
+        write_bytes(os.path.join(char_dir, "Classic1P.act"), bytes(act_1p))
+
+        act_neon = bytearray(768)
+        for pal_idx in range(1, 16):
+            raw_i = 255 - pal_idx
+            act_neon[raw_i * 3 : raw_i * 3 + 3] = bytes((255, 10, 20))
+        write_bytes(os.path.join(char_dir, "Neon2P.act"), bytes(act_neon))
 
         write_text(
             os.path.join(char_dir, "ken_e2e.air"),
-            "[Begin Action 0]\n0,0, 0,0, 6\n\n[Begin Action 20]\n0,0, 0,0, 6\n\n[Begin Action 200]\n0,0, 0,0, 5\n",
+            "[Begin Action 0]\n0,0, 0,0, 6\n\n"
+            "[Begin Action 20]\n0,0, 0,0, 6\n\n"
+            "[Begin Action 200]\n0,0, 0,0, 5\n\n"
+            "[Begin Action 1000]\n1000,0, 0,0, 4, , A\n\n"
+            "[Begin Action 1010]\n0,0, 0,0, 5\n\n"
+            "[Begin Action 3000]\n3000,0, 0,0, 4\n0,0, 0,0, 6\n",
         )
         write_text(
             os.path.join(char_dir, "ken_e2e.def"),
-            "[Info]\nname = \"Ken E2E\"\ndisplayname = \"Ken\"\n[Files]\nsprite = ken_e2e.sff\nanim = ken_e2e.air\n",
+            "[Info]\nname = \"Ken E2E\"\ndisplayname = \"Ken\"\npal.defaults = 4,1\n"
+            "[Files]\nsprite = ken_e2e.sff\nanim = ken_e2e.air\npal1 = Neon2P.act\npal4 = Classic1P.act\n",
+        )
+
+        chain_dir = os.path.join(chars_root, "sff_chain_e2e")
+        os.makedirs(chain_dir, exist_ok=True)
+        good_spr = Image.new("P", (16, 24), 0)
+        good_pal = [0, 0, 0] * 256
+        for pal_idx, rgb in authentic_map.items():
+            good_pal[pal_idx * 3 : pal_idx * 3 + 3] = list(rgb)
+        good_spr.putpalette(good_pal)
+        for y in range(4, 22):
+            for x in range(4, 12):
+                good_spr.putpixel((x, y), 1)
+        for x in range(5, 11):
+            good_spr.putpixel((x, 4), 2)
+            good_spr.putpixel((x, 6), 3)
+            good_spr.putpixel((x, 21), 4)
+            good_spr.putpixel((x, 12), 5)
+        good_buf = io.BytesIO()
+        good_spr.save(good_buf, format="PCX")
+        good_pcx = good_buf.getvalue()
+        stripped_pcx = good_pcx[:-769]
+
+        write_bytes(
+            os.path.join(chain_dir, "sff_chain.sff"),
+            pack_sff([
+                (8, 24, 9000, 0, 0, 0, good_pcx),
+                (8, 24, 0, 0, 0, 1, stripped_pcx),
+                (8, 24, 0, 1, 1, 1, b""),
+            ]),
+        )
+        write_text(
+            os.path.join(chain_dir, "sff_chain.air"),
+            "[Begin Action 0]\n0,0, 0,0, 6\n0,1, 0,0, 6\n\n[Begin Action 20]\n0,1, 0,0, 6\n\n[Begin Action 200]\n0,0, 0,0, 5\n",
+        )
+        write_text(
+            os.path.join(chain_dir, "sff_chain.def"),
+            "[Info]\nname = \"Chain E2E\"\n[Files]\nsprite = sff_chain.sff\nanim = sff_chain.air\n",
         )
 
         out_fgt_dir = os.path.join(self.work_dir, "fighters_64")
@@ -896,11 +1003,13 @@ class RpiCompanionToolsE2ETest(unittest.TestCase):
                 sys.executable,
                 mugen_py,
                 "--src",
-                os.path.dirname(char_dir),
+                chars_root,
                 "--dest",
                 out_fgt_dir,
                 "--mode",
                 "FULLSIZE",
+                "--scale",
+                "1.0",
                 "--compress",
                 "--workers",
                 "1",
@@ -910,8 +1019,34 @@ class RpiCompanionToolsE2ETest(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(r_mugen.returncode, 0, f"mugen_extractor.py failed:\n{r_mugen.stdout}\n{r_mugen.stderr}")
-        idx_txt = read_text(os.path.join(out_fgt_dir, "index.txt")).strip()
-        self.assertTrue(idx_txt.startswith("ken_e2e,"), f"Unexpected fighters index.txt: {idx_txt}")
+        idx_lines = sorted(read_text(os.path.join(out_fgt_dir, "index.txt")).strip().splitlines())
+        self.assertEqual(len(idx_lines), 2, f"Expected both characters extracted, got: {idx_lines}")
+
+        def unpack_fgt_gz_colors(fgt_gz_file: str) -> tuple[int, int, int, set[tuple[int, int, int]]]:
+            raw = gzip.decompress(read_bytes(fgt_gz_file))
+            self.assertEqual(raw[:4], b"FGT\x01")
+            w_f, h_f, nf_f, _ = struct.unpack("<HHHH", raw[4:12])
+            px_off = 12 + nf_f * 2
+            rgbs: set[tuple[int, int, int]] = set()
+            for pos in range(px_off, len(raw) - 1, 2):
+                c565 = struct.unpack_from("<H", raw, pos)[0]
+                if c565 != 0:
+                    r8 = ((c565 >> 11) & 0x1F) * 255 // 31
+                    g8 = ((c565 >> 5) & 0x3F) * 255 // 63
+                    b8 = (c565 & 0x1F) * 255 // 31
+                    rgbs.add((r8, g8, b8))
+            return w_f, h_f, nf_f, rgbs
+
+        w_k, h_k, _nf_k, ken_cols = unpack_fgt_gz_colors(os.path.join(out_fgt_dir, "ken_e2e", "stand.fgt.gz"))
+        self.assertLessEqual(w_k, 64)
+        self.assertLessEqual(h_k, 64)
+        self.assertTrue(any(b > 160 and r < 60 for r, g, b in ken_cols), f"Expected 1P colors from reversed .act, got {ken_cols}")
+        self.assertFalse(any(r > 230 and g > 230 and b < 30 for r, g, b in ken_cols), f"Un-reversed .act yellow FX ramp leaked: {ken_cols}")
+        self.assertFalse(any(r < 20 and g > 230 and b > 230 for r, g, b in ken_cols), f"Corrupted SFF cyan leaked: {ken_cols}")
+
+        _wc, _hc, nfc, chain_cols = unpack_fgt_gz_colors(os.path.join(out_fgt_dir, "sff_chain_e2e", "stand.fgt.gz"))
+        self.assertEqual(nfc, 2)
+        self.assertTrue(any(b > 160 and r < 60 for r, g, b in chain_cols))
 
 
 if __name__ == "__main__":

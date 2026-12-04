@@ -602,6 +602,16 @@ pub fn connecting_label(lang: Lang) -> &'static str {
     }
 }
 
+/// Suffix appended to a custom screen title while the MQTT Data engine connects
+/// (12 ASCII bytes in every language, matching the ESP32 `I18n::getIncomingSuffix`).
+pub fn incoming_suffix(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Fr => " EN COURS...",
+        Lang::En => " INCOMING...",
+        Lang::Es => " CARGANDO...",
+    }
+}
+
 /// Shown when the MQTT Data engine can't reach its broker.
 pub fn no_connection_label(lang: Lang) -> &'static str {
     match lang {

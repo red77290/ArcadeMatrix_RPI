@@ -29,6 +29,7 @@ use crate::core::engine_contract::{
 use crate::core::i18n::{self, Lang};
 use crate::core::matrix::IDrawingSurface;
 use crate::engines::dashboard::font::{draw_text_scaled, measure_text};
+use crate::engines::renderers::tiny_font::{draw_tiny_text, tiny_text_width, TINY_H};
 use crate::engines::renderers::weather_page::draw_weather_page;
 use arc_swap::ArcSwapOption;
 use linkme::distributed_slice;
@@ -111,6 +112,11 @@ impl Shared {
 
     pub fn page(&self, idx: usize) -> Option<Arc<Page>> {
         self.pages.get(idx).and_then(|s| s.load_full())
+    }
+
+    /// Whether topic `idx` has a payload (no reference-count traffic).
+    pub fn has_page(&self, idx: usize) -> bool {
+        self.pages.get(idx).is_some_and(|s| s.load().is_some())
     }
 
     pub fn state(&self) -> u8 {
@@ -283,15 +289,70 @@ pub fn notice_for(state: u8, connected_for: Option<Duration>) -> Notice {
     }
 }
 
+/// Longest screen title (in characters) kept for the waiting label, so
+/// "<TITLE><SUFFIX>" (19 + 12-byte suffix + NUL) fits the ESP32's fixed
+/// 32-byte buffer too.
+pub const WAITING_TITLE_MAX_CHARS: usize = 19;
+
+/// The engine's default name in each UI language: a screen still titled like
+/// this has no real title, so it keeps the plain CONNECTING notice.
+const DEFAULT_TITLES: [&str; 3] = ["MQTT DATA", "DONNEES MQTT", "DATOS MQTT"];
+
+/// The label shown while connecting, from the screen's `screen_title`:
+/// trimmed, uppercased (accents folded to ASCII base letters, unrenderable
+/// non-ASCII dropped), cut to [`WAITING_TITLE_MAX_CHARS`], plus the localized
+/// [`i18n::incoming_suffix`] (" INCOMING..." / " EN COURS..." / " CARGANDO...").
+/// Empty when there is no title or it is the engine's default name, so the
+/// i18n CONNECTING notice is used instead.
+pub fn waiting_label(screen_title: &str, lang: Lang) -> String {
+    let cleaned: String = screen_title
+        .chars()
+        .map(crate::engines::dashboard::font::normalize_char)
+        .map(|c| {
+            if c.is_ascii_whitespace() {
+                ' '
+            } else {
+                c.to_ascii_uppercase()
+            }
+        })
+        .filter(|&c| c.is_ascii_graphic() || c == ' ' || c == '°')
+        .collect();
+    let title: String = cleaned
+        .trim_start()
+        .chars()
+        .take(WAITING_TITLE_MAX_CHARS)
+        .collect();
+    let title = title.trim_end();
+    if title.is_empty() || DEFAULT_TITLES.contains(&title) {
+        return String::new();
+    }
+    format!("{}{}", title, i18n::incoming_suffix(lang))
+}
+
 /// Draws a notice centred in the 5x7 font.
 pub fn draw_notice(m: &mut dyn IDrawingSurface, notice: Notice, lang: Lang) {
+    draw_notice_with(m, notice, lang, "");
+}
+
+/// Like [`draw_notice`], but a non-empty `waiting` label (see [`waiting_label`])
+/// replaces the CONNECTING text. A label too wide for the 5x7 font on this
+/// panel is drawn in the 3x5 tiny font instead.
+pub fn draw_notice_with(m: &mut dyn IDrawingSurface, notice: Notice, lang: Lang, waiting: &str) {
+    let (w, h) = (m.width() as i32, m.height() as i32);
+    if notice == Notice::Connecting && !waiting.is_empty() && measure_text(waiting) > w {
+        let x = ((w - tiny_text_width(waiting)) / 2).max(0);
+        let y = ((h - TINY_H) / 2).max(0);
+        m.clear();
+        draw_tiny_text(m, waiting, x, y, 0, w, NOTICE_COLOR);
+        return;
+    }
     let (text, color) = match notice {
+        Notice::Connecting if !waiting.is_empty() => (waiting, NOTICE_COLOR),
         Notice::Connecting => (i18n::connecting_label(lang), NOTICE_COLOR),
         Notice::NoConnection => (i18n::no_connection_label(lang), NO_CONNECTION_COLOR),
         Notice::NoData => (i18n::no_data_label(lang), NOTICE_COLOR),
         Notice::Unsupported => (i18n::unsupported_label(lang), UNSUPPORTED_COLOR),
     };
-    let (w, h) = (m.width() as i32, m.height() as i32);
     let x = ((w - measure_text(text)) / 2).max(0);
     let y = ((h - 7) / 2).max(0);
     m.clear();
@@ -335,6 +396,9 @@ pub fn page_durations(pages: &[PageRef], seconds_of_topic: impl Fn(usize) -> u32
 
 pub struct MqttDataEngine {
     topics: Vec<String>,
+    screen_title: String,
+    /// Localized "<SCREEN TITLE> <INCOMING...>" shown instead of CONNECTING; empty = default.
+    waiting: String,
     lang: Lang,
     lang_code: String,
     active: bool,
@@ -351,6 +415,8 @@ impl MqttDataEngine {
     pub fn new() -> Self {
         Self {
             topics: Vec::new(),
+            screen_title: String::new(),
+            waiting: String::new(),
             lang: Lang::En,
             lang_code: "en".to_string(),
             active: false,
@@ -360,6 +426,27 @@ impl MqttDataEngine {
 
     fn read_config(&mut self, config: &dyn EngineConfig) {
         self.topics = parse_topics(&config.get_string("topics", ""));
+        self.screen_title = config.get_string("screen_title", "");
+        self.waiting = waiting_label(&self.screen_title, self.lang);
+    }
+
+    /// The notice the current page shows when it has no payload yet, or
+    /// `None` when it has data.
+    fn pending_notice(&self) -> Option<Notice> {
+        let Some(s) = self.session.as_ref() else {
+            return Some(Notice::Connecting);
+        };
+        let page = s.pages.get(s.current)?;
+        if s.shared.has_page(page.topic) {
+            return None;
+        }
+        let at = s.shared.connected_at_ms.load(Ordering::Acquire);
+        let connected_for = (at > 0).then(|| {
+            s.started
+                .elapsed()
+                .saturating_sub(Duration::from_millis(at))
+        });
+        Some(notice_for(s.shared.state(), connected_for))
     }
 
     /// Whether a session (thread, client, buffers) currently exists.
@@ -426,9 +513,9 @@ impl Engine for MqttDataEngine {
         ctx: &mut EngineContext,
         config: &dyn EngineConfig,
     ) -> Result<(), EngineError> {
-        self.read_config(config);
         self.lang_code = ctx.config.settings.read().system.lang.clone();
         self.lang = lang_from_code(&self.lang_code);
+        self.read_config(config);
         Ok(())
     }
 
@@ -457,6 +544,7 @@ impl Engine for MqttDataEngine {
         if lang_code != self.lang_code {
             self.lang = lang_from_code(&lang_code);
             self.lang_code = lang_code;
+            self.waiting = waiting_label(&self.screen_title, self.lang);
             if let Some(s) = self.session.as_mut() {
                 s.seen_generation = u64::MAX; // relabel weather slides
             }
@@ -530,7 +618,7 @@ impl Engine for MqttDataEngine {
     fn render(&mut self, ctx: &mut EngineContext) {
         let lang = self.lang;
         let Some(s) = self.session.as_mut() else {
-            draw_notice(ctx.surface, Notice::Connecting, lang);
+            draw_notice_with(ctx.surface, Notice::Connecting, lang, &self.waiting);
             return;
         };
         let Some(page) = s.pages.get(s.current).copied() else {
@@ -567,13 +655,21 @@ impl Engine for MqttDataEngine {
                         .elapsed()
                         .saturating_sub(Duration::from_millis(at))
                 });
-                draw_notice(
+                draw_notice_with(
                     ctx.surface,
                     notice_for(s.shared.state(), connected_for),
                     lang,
+                    &self.waiting,
                 );
             }
         }
+    }
+
+    /// Fast frames only while CONNECTING is shown, so the first payload is
+    /// drawn as soon as it lands (the idle loop sleeps 200 ms per frame);
+    /// pages with data stay on the static cadence.
+    fn is_realtime(&self) -> bool {
+        self.active && self.pending_notice() == Some(Notice::Connecting)
     }
 
     /// The engine decides when its slot ends: after one full cycle of its pages.

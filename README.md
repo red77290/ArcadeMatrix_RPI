@@ -321,9 +321,11 @@ ArcadeMatrix_RPi/
 ```
 
 ### Adding MUGEN Sprites
-To achieve perfect 60fps performance and exact "virtual ground" alignments across massive character rosters, the Fighter engine uses pre-processed `.fgt` files along with an `index.txt` manifest.
+To achieve perfect 60fps performance and exact "virtual ground" alignments across massive character rosters, the Fighter engine uses pre-processed `.fgt` files along with `index.json` / `index.txt` manifests.
 
-**You cannot simply drop raw images into the fighters folders!**
+> 💡 **Ready-to-Use Packs (No Python Required):** Download **[⬇️ `fighters_32_rpi.zip`](https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_32_rpi.zip)** (`64×32`, `128×32` & vertical TATE) or **[⬇️ `fighters_64_rpi.zip`](https://github.com/red77290/ArcadeMatrix-Assets/releases/latest/download/fighters_64_rpi.zip)** (`128×64` & `256×64` HD) and extract directly to the root of your **DATA** partition (`DATA:/fighters_32/` or `DATA:/fighters_64/`).
+
+**Want to convert your own MUGEN characters? (Do not drop raw images directly!)**
 Download **[`ArcadeMatrix-tools.zip`](https://github.com/red77290/ArcadeMatrix_RPI/releases/latest/download/ArcadeMatrix-tools.zip)** (no need to download the full source code) and use `mugen_extractor/mugen_extractor.py` (also located in `tools/mugen_extractor/` in the repository) to process your MUGEN characters.
 
 The extractor will read MUGEN `.sff` and `.air` files, calculate the perfect bounding boxes to prevent animation jittering, and export optimized `.fgt` files directly into your `fighters_32/` and `fighters_64/` folders.

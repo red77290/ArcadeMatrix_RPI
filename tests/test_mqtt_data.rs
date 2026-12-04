@@ -8,8 +8,9 @@ use arcadematrix::core::matrix::MockSurface;
 use arcadematrix::core::registry::EngineRegistry;
 use arcadematrix::engines::mqtt_data::payload::{parse_page, PageData, DEFAULT_PAGE_SECONDS};
 use arcadematrix::engines::mqtt_data::{
-    build_pages, data_client_id, draw_notice, notice_for, parse_topics, MqttDataEngine, Notice,
-    PageRef, NO_DATA_AFTER, STATE_CONNECTED, STATE_CONNECTING, STATE_FAILED,
+    build_pages, data_client_id, draw_notice, draw_notice_with, notice_for, parse_topics,
+    waiting_label, MqttDataEngine, Notice, PageRef, NO_DATA_AFTER, STATE_CONNECTED,
+    STATE_CONNECTING, STATE_FAILED,
 };
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -217,6 +218,145 @@ fn notices_are_centred_on_128x32() {
     draw_notice(&mut m, Notice::Unsupported, Lang::Fr);
     let (x0, _, x1, _) = bbox(&m, amber).unwrap();
     assert_eq!((x0, x1), (10, 10 + 106)); // "NON PRIS EN CHARGE" = 107 px
+}
+
+#[test]
+fn waiting_label_comes_from_screen_title() {
+    assert_eq!(waiting_label("Weather", Lang::En), "WEATHER INCOMING...");
+    assert_eq!(
+        waiting_label("  back yard  ", Lang::En),
+        "BACK YARD INCOMING..."
+    );
+    assert_eq!(waiting_label("Météo", Lang::Fr), "METEO EN COURS...");
+    assert_eq!(waiting_label("Clima", Lang::Es), "CLIMA CARGANDO...");
+    // No title, or still the engine's default name: plain CONNECTING.
+    for t in [
+        "",
+        "   ",
+        "MQTT Data",
+        "mqtt data",
+        "Données MQTT",
+        "Donnees MQTT",
+        "Datos MQTT",
+    ] {
+        assert_eq!(waiting_label(t, Lang::Fr), "", "{t:?}");
+    }
+    // Long titles are cut to 19 characters (fits the ESP32's 32-byte buffer in every language).
+    assert_eq!(
+        waiting_label("A very long screen title here", Lang::En),
+        "A VERY LONG SCREEN INCOMING..."
+    );
+    for lang in [Lang::En, Lang::Fr, Lang::Es] {
+        assert_eq!(waiting_label("0123456789012345678901234", lang).len(), 31);
+    }
+
+    // Engine renders localized waiting label from system.lang and updates it live.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let (config, dir) = test_config("127.0.0.1");
+    config.settings.write().data_mqtt.port = listener.local_addr().unwrap().port();
+    config.settings.write().system.lang = "fr".to_string();
+    let mut cfg = instance("a/one", "10");
+    cfg.insert("screen_title".to_string(), "Météo".to_string());
+    let mut engine = MqttDataEngine::new();
+    let mut actual = MockSurface::new(128, 32);
+    {
+        let mut ctx = EngineContext {
+            surface: &mut actual,
+            config: &config,
+        };
+        engine
+            .initialize(&mut ctx, &HashConfig { data: &cfg })
+            .unwrap();
+        engine.activate();
+        engine.update(&mut ctx);
+        engine.render(&mut ctx);
+    }
+    let mut expected_fr = MockSurface::new(128, 32);
+    draw_notice_with(
+        &mut expected_fr,
+        Notice::Connecting,
+        Lang::Fr,
+        "METEO EN COURS...",
+    );
+    assert_eq!(actual.canvas, expected_fr.canvas);
+
+    // Live language switch in update() refreshes self.waiting immediately.
+    config.settings.write().system.lang = "es".to_string();
+    {
+        let mut ctx = EngineContext {
+            surface: &mut actual,
+            config: &config,
+        };
+        engine.update(&mut ctx);
+        engine.render(&mut ctx);
+    }
+    let mut expected_es = MockSurface::new(128, 32);
+    draw_notice_with(
+        &mut expected_es,
+        Notice::Connecting,
+        Lang::Es,
+        "METEO CARGANDO...",
+    );
+    assert_eq!(actual.canvas, expected_es.canvas);
+
+    engine.deactivate();
+    drop(listener);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn waiting_label_replaces_connecting_only() {
+    let grey = (0x78, 0x78, 0x78);
+    let mut m = MockSurface::new(128, 32);
+    draw_notice_with(&mut m, Notice::Connecting, Lang::En, "WEATHER INCOMING...");
+    let (x0, y0, x1, y1) = bbox(&m, grey).unwrap();
+    // 19 chars in 5x7 (measure 113 px, ink 111 px: the dots are narrow),
+    // centred, same rows as CONNECTING.
+    assert_eq!((x0, y0, y1), (7, 12, 18));
+    assert_eq!(x1 - x0, 110);
+    // Other notices ignore it.
+    let red = (0xB4, 0x50, 0x50);
+    draw_notice_with(
+        &mut m,
+        Notice::NoConnection,
+        Lang::En,
+        "WEATHER INCOMING...",
+    );
+    assert_eq!(bbox(&m, red).map(|b| (b.0, b.2)), Some((25, 25 + 76)));
+    // Empty label = the plain notice.
+    let mut a = MockSurface::new(128, 32);
+    let mut b = MockSurface::new(128, 32);
+    draw_notice(&mut a, Notice::Connecting, Lang::En);
+    draw_notice_with(&mut b, Notice::Connecting, Lang::En, "");
+    assert_eq!(a.canvas, b.canvas);
+}
+
+#[test]
+fn waiting_label_too_wide_uses_tiny_font() {
+    let grey = (0x78, 0x78, 0x78);
+    let mut m = MockSurface::new(64, 32);
+    draw_notice_with(&mut m, Notice::Connecting, Lang::En, "WEATHER INCOMING...");
+    let (x0, y0, x1, y1) = bbox(&m, grey).unwrap();
+    // 3x5 glyphs, rows 13..17, nothing clipped at the left edge.
+    assert_eq!((y0, y1), (13, 17));
+    assert!(x0 <= 1 && x1 <= 63, "{x0}..{x1}");
+
+    // Accented characters passed directly to tiny_font fold to their base glyph.
+    let mut accented = MockSurface::new(64, 32);
+    let mut folded = MockSurface::new(64, 32);
+    draw_notice_with(
+        &mut accented,
+        Notice::Connecting,
+        Lang::Fr,
+        "MÉTÉO EXTERIEUR...",
+    );
+    draw_notice_with(
+        &mut folded,
+        Notice::Connecting,
+        Lang::Fr,
+        "METEO EXTERIEUR...",
+    );
+    assert_eq!(accented.canvas, folded.canvas);
 }
 
 #[test]

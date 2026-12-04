@@ -247,6 +247,21 @@ impl EngineRuntime {
         entry.engine.as_mut()
     }
 
+    /// Broadcasts display geometry updates (`ui_scale` or TATE orientation) to all initialized
+    /// engine instances (both active and cached `KeepWarm` off-screen instances) with zero heap allocation.
+    pub fn broadcast_display_geometry_changed(
+        &mut self,
+        geometry: &crate::core::types::DisplayGeometry,
+    ) {
+        for slot in self.id_to_registered.iter_mut().flatten() {
+            if slot.ready {
+                if let Some(engine) = slot.engine.as_mut() {
+                    engine.on_display_geometry_changed(geometry);
+                }
+            }
+        }
+    }
+
     /// Activates an instance and records its pre-activation RSS baseline.
     /// If the instance was previously recycled via `Drop` (`!entry.ready`), defers `activate()`
     /// until `ensure_ready_and_get_active()` runs `initialize()` on the current frame.

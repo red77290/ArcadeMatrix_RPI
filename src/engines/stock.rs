@@ -140,7 +140,12 @@ impl StockEngine {
         }
     }
 
-    fn advance_page_if_due(&mut self, height: u32) {
+    #[inline]
+    fn is_unified_ultrawide_32(width: u32, height: u32) -> bool {
+        width >= 160 && (32..64).contains(&height)
+    }
+
+    fn advance_page_if_due(&mut self, width: u32, height: u32) {
         if self.symbols.is_empty() {
             return;
         }
@@ -157,7 +162,7 @@ impl StockEngine {
             return;
         }
 
-        if height >= 64 || !self.show_chart {
+        if height >= 64 || Self::is_unified_ultrawide_32(width, height) || !self.show_chart {
             self.current_page = StockPage::Info;
             self.symbols_shown_this_cycle += 1;
             if self.symbols_shown_this_cycle < self.symbols.len() {
@@ -785,6 +790,182 @@ impl StockEngine {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn render_unified_ultrawide_32(
+        &self,
+        matrix: &mut dyn IDrawingSurface,
+        symbol: &str,
+        price_str: &str,
+        pct_str: &str,
+        badge_color: (u8, u8, u8),
+        success: bool,
+        price: f64,
+        change: f64,
+        cached_img: Option<&image::RgbaImage>,
+        history_opt: Option<&PriceHistory>,
+        elapsed_ms: u128,
+        lang: &str,
+    ) {
+        matrix.clear();
+        let m_w = matrix.width() as i32;
+        let m_h = matrix.height() as i32;
+        let tf_label = self.chart_timeframe.label();
+
+        let div_x = ((m_w * 46) / 100).clamp(84, 116);
+        let icon_y = ((m_h - 16) / 2).max(0);
+        draw_stock_icon(matrix, symbol, 2, icon_y, 16, cached_img);
+        draw_fast_vline(matrix, div_x, 3, m_h - 6, (50, 50, 50));
+
+        let tf_w = tf_label.len() as i32 * 6;
+        let sym_end = (div_x - tf_w - 4).max(26);
+        draw_scrolling_text(
+            matrix,
+            symbol,
+            20,
+            sym_end,
+            2,
+            1,
+            (255, 255, 255),
+            elapsed_ms,
+            false,
+        );
+        draw_glcd_text(matrix, tf_label, div_x - tf_w - 2, 2, (130, 130, 130));
+
+        draw_scrolling_text(
+            matrix,
+            price_str,
+            20,
+            div_x - 3,
+            12,
+            1,
+            (0, 220, 255),
+            elapsed_ms,
+            false,
+        );
+
+        let pct_text = if success && price > 0.0 {
+            format!("{} {}", if change >= 0.0 { "^" } else { "v" }, pct_str)
+        } else {
+            pct_str.to_string()
+        };
+        draw_scrolling_text(
+            matrix,
+            &pct_text,
+            20,
+            div_x - 3,
+            22,
+            1,
+            badge_color,
+            elapsed_ms,
+            false,
+        );
+
+        let spark_x = div_x + 4;
+        let spark_y = 4;
+        let spark_w = (m_w - spark_x - 3).max(8) as u32;
+        let spark_h = (m_h - 8).max(8) as u32;
+
+        if let Some(hist) = history_opt {
+            if hist.points.len() > 1 {
+                let is_up =
+                    hist.points.last().unwrap_or(&0.0) >= hist.points.first().unwrap_or(&0.0);
+                let line_color = if is_up { (0, 255, 120) } else { (255, 60, 60) };
+                let fill_color = if is_up {
+                    Some((0, 35, 12))
+                } else {
+                    Some((40, 12, 12))
+                };
+                draw_sparkline(
+                    matrix, hist, spark_x, spark_y, spark_w, spark_h, line_color, fill_color,
+                );
+                return;
+            }
+        }
+        draw_glcd_text(
+            matrix,
+            crate::core::i18n::t(lang, "loading_chart"),
+            spark_x + 4,
+            spark_y + (spark_h as i32 / 2) - 3,
+            (120, 120, 120),
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn render_ultrawide_quote_32(
+        &self,
+        matrix: &mut dyn IDrawingSurface,
+        symbol: &str,
+        price_str: &str,
+        pct_str: &str,
+        badge_color: (u8, u8, u8),
+        success: bool,
+        price: f64,
+        change: f64,
+        cached_img: Option<&image::RgbaImage>,
+        elapsed_ms: u128,
+    ) {
+        matrix.clear();
+        let m_w = matrix.width() as i32;
+        let m_h = matrix.height() as i32;
+        let icon_y = ((m_h - 16) / 2).max(0);
+        draw_stock_icon(matrix, symbol, 4, icon_y, 16, cached_img);
+
+        draw_glcd_text(matrix, symbol, 24, 5, (255, 255, 255));
+        draw_glcd_text(
+            matrix,
+            self.chart_timeframe.label(),
+            24,
+            18,
+            (130, 130, 130),
+        );
+
+        let badge_text = if success && price > 0.0 {
+            format!("{} {}", if change >= 0.0 { "^" } else { "v" }, pct_str)
+        } else {
+            pct_str.to_string()
+        };
+        let badge_w = badge_text.len() as i32 * 6 + 6;
+        let badge_x = m_w - badge_w - 4;
+        let badge_y = (m_h - 11) / 2;
+        let (pill_bg, pill_border) = if !success || price <= 0.0 {
+            ((28, 28, 28), (70, 70, 70))
+        } else if change >= 0.0 {
+            ((0, 36, 16), (0, 130, 65))
+        } else {
+            ((42, 10, 10), (150, 40, 40))
+        };
+        fill_round_rect(matrix, badge_x, badge_y, badge_w, 11, 2, pill_bg);
+        draw_round_rect(matrix, badge_x, badge_y, badge_w, 11, 2, pill_border);
+        draw_glcd_text(matrix, &badge_text, badge_x + 3, badge_y + 2, badge_color);
+
+        let price_left = 24 + (symbol.len() as i32).max(4) * 6 + 8;
+        let price_right = (badge_x - 6).max(price_left + 18);
+        let avail_w = price_right - price_left;
+        let big_w = price_str.len() as i32 * 12;
+        if big_w <= avail_w && m_h >= 28 {
+            let px = price_left + (avail_w - big_w) / 2;
+            draw_glcd_text_scaled(matrix, price_str, px, (m_h - 14) / 2, 2, (0, 220, 255));
+        } else {
+            let small_w = price_str.len() as i32 * 6;
+            if small_w <= avail_w {
+                let px = price_left + (avail_w - small_w) / 2;
+                draw_glcd_text(matrix, price_str, px, (m_h - 7) / 2, (0, 220, 255));
+            } else {
+                draw_scrolling_text(
+                    matrix,
+                    price_str,
+                    price_left,
+                    price_right,
+                    (m_h - 7) / 2,
+                    1,
+                    (0, 220, 255),
+                    elapsed_ms,
+                    false,
+                );
+            }
+        }
+    }
+
     fn render_unified_wide(
         &self,
         matrix: &mut dyn IDrawingSurface,
@@ -807,7 +988,11 @@ impl StockEngine {
 
         draw_stock_icon(matrix, symbol, 4, 4, 16, cached_img);
 
-        let div_x = 58;
+        let div_x = if m_w >= 320 {
+            ((m_w * 26) / 100).clamp(72, 112)
+        } else {
+            58
+        };
         draw_fast_vline(matrix, div_x, 4, m_h - 8, (50, 50, 50));
 
         draw_scrolling_text(
@@ -851,9 +1036,9 @@ impl StockEngine {
             false,
         );
 
-        let spark_x = 62;
+        let spark_x = div_x + 4;
         let spark_y = 6;
-        let spark_w = matrix.width().saturating_sub(66);
+        let spark_w = matrix.width().saturating_sub((div_x + 8) as u32);
         let spark_h = matrix.height().saturating_sub(12);
 
         if let Some(hist) = history_opt {
@@ -1147,8 +1332,9 @@ impl Engine for StockEngine {
     }
 
     fn update(&mut self, context: &mut EngineContext) {
+        let width = context.surface.width();
         let height = context.surface.height();
-        self.advance_page_if_due(height);
+        self.advance_page_if_due(width, height);
     }
 
     fn self_paced(&self) -> bool {
@@ -1175,8 +1361,9 @@ impl Engine for StockEngine {
             sys_lang.as_str()
         };
 
+        let width = context.surface.width();
         let height = context.surface.height();
-        self.advance_page_if_due(height);
+        self.advance_page_if_due(width, height);
 
         let matrix = &mut *context.surface;
         let width = matrix.width();
@@ -1217,6 +1404,19 @@ impl Engine for StockEngine {
         if !self.show_chart {
             if height >= 64 {
                 self.render_fullscreen_quote(
+                    matrix,
+                    &symbol,
+                    &price_str,
+                    &pct_str,
+                    badge_color,
+                    success,
+                    price,
+                    change,
+                    loaded_icon.as_ref(),
+                    elapsed_ms,
+                );
+            } else if Self::is_unified_ultrawide_32(width, height) {
+                self.render_ultrawide_quote_32(
                     matrix,
                     &symbol,
                     &price_str,
@@ -1271,6 +1471,21 @@ impl Engine for StockEngine {
                     lang,
                 );
             }
+        } else if Self::is_unified_ultrawide_32(width, height) {
+            self.render_unified_ultrawide_32(
+                matrix,
+                &symbol,
+                &price_str,
+                &pct_str,
+                badge_color,
+                success,
+                price,
+                change,
+                loaded_icon.as_ref(),
+                history_opt.as_ref(),
+                elapsed_ms,
+                lang,
+            );
         } else if self.current_page == StockPage::Info {
             self.render_quote(
                 matrix,
@@ -1608,5 +1823,137 @@ mod tests {
         engine.activate();
         assert_eq!(engine.current_index, 0);
         assert!(!engine.is_finished());
+    }
+
+    #[test]
+    fn test_stock_128x32_and_256x64_zero_regression() {
+        fn fnv1a(s: &MockSurface) -> u64 {
+            let mut h: u64 = 0xcbf29ce484222325;
+            for &b in s.canvas.as_raw() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x100000001b3);
+            }
+            h
+        }
+
+        let hist = PriceHistory {
+            points: vec![218.5, 221.0, 219.8, 224.2, 226.9, 229.40],
+            min: 218.5,
+            max: 229.40,
+        };
+        let engine = StockEngine::new(128, 32);
+
+        let mut s128_q = MockSurface::new(128, 32);
+        engine.render_quote(
+            &mut s128_q,
+            "AAPL",
+            "$229.40",
+            "+1.85%",
+            (0, 255, 120),
+            None,
+            0,
+        );
+
+        let mut s128_c = MockSurface::new(128, 32);
+        engine.render_chart(&mut s128_c, "AAPL", "$229.40", Some(&hist), 0, "en");
+
+        let mut s256_u = MockSurface::new(256, 64);
+        engine.render_unified_wide(
+            &mut s256_u,
+            "AAPL",
+            "$229.40",
+            "+1.85%",
+            (0, 255, 120),
+            true,
+            229.40,
+            1.85,
+            None,
+            Some(&hist),
+            0,
+            "en",
+        );
+
+        let mut s256_fs = MockSurface::new(256, 64);
+        engine.render_fullscreen_quote(
+            &mut s256_fs,
+            "AAPL",
+            "$229.40",
+            "+1.85%",
+            (0, 255, 120),
+            true,
+            229.40,
+            1.85,
+            None,
+            0,
+        );
+
+        assert_eq!(fnv1a(&s128_q), 0xa680b170354407ee);
+        assert_eq!(fnv1a(&s128_c), 0x15e1aed1313f5c5b);
+        assert_eq!(fnv1a(&s256_u), 0x06e6daa013701906);
+        assert_eq!(fnv1a(&s256_fs), 0x83f5bdf02725aadd);
+
+        let mut s192 = MockSurface::new(192, 32);
+        engine.render_unified_ultrawide_32(
+            &mut s192,
+            "AAPL",
+            "$229.40",
+            "+1.85%",
+            (0, 255, 120),
+            true,
+            229.40,
+            1.85,
+            None,
+            Some(&hist),
+            0,
+            "en",
+        );
+        let mut left_lit = 0usize;
+        let mut right_lit = 0usize;
+        for y in 0..32 {
+            for x in 0..88 {
+                let p = s192.canvas.get_pixel(x, y);
+                if p[0] > 0 || p[1] > 0 || p[2] > 0 {
+                    left_lit += 1;
+                }
+            }
+            for x in 92..192 {
+                let p = s192.canvas.get_pixel(x, y);
+                if p[0] > 0 || p[1] > 0 || p[2] > 0 {
+                    right_lit += 1;
+                }
+            }
+        }
+        assert!(left_lit > 60, "expected left quote pane lit on 192x32");
+        assert!(
+            right_lit > 80,
+            "expected right sparkline pane lit on 192x32"
+        );
+
+        let mut s192_nochart = MockSurface::new(192, 32);
+        engine.render_ultrawide_quote_32(
+            &mut s192_nochart,
+            "AAPL",
+            "$229.40",
+            "+1.85%",
+            (0, 255, 120),
+            true,
+            229.40,
+            1.85,
+            None,
+            0,
+        );
+        let mut badge_lit = 0usize;
+        for y in 0..32 {
+            for x in 120..192 {
+                let p = s192_nochart.canvas.get_pixel(x, y);
+                if p[0] > 0 || p[1] > 0 || p[2] > 0 {
+                    badge_lit += 1;
+                }
+            }
+        }
+        assert!(
+            badge_lit > 40,
+            "expected right pill badge lit on 192x32 quote"
+        );
     }
 }

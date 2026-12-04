@@ -331,6 +331,55 @@ impl MarioClock {
             );
         }
 
+        let is_base_4x1 = (w == 128 && h == 32) || (w == 256 && h == 64);
+
+        if h >= 48 {
+            Self::blit_sprite(
+                matrix,
+                &HILL,
+                HILL_W,
+                HILL_H,
+                0,
+                ground_top - HILL_H + 2,
+                true,
+                false,
+            );
+            Self::blit_sprite(
+                matrix,
+                &BUSH,
+                BUSH_W,
+                BUSH_H,
+                w - BUSH_W,
+                ground_top - BUSH_H,
+                true,
+                false,
+            );
+        } else if !is_base_4x1 && w >= 160 {
+            // Custom ultra-wide 32px ribbon (e.g. 192x32, 256x32): dress both flanks like World 1-1
+            Self::blit_sprite(
+                matrix,
+                &HILL,
+                HILL_W,
+                HILL_H,
+                2,
+                ground_top - HILL_H + 2,
+                true,
+                false,
+            );
+            Self::blit_sprite(
+                matrix,
+                &BUSH,
+                BUSH_W,
+                BUSH_H,
+                w - BUSH_W - 4,
+                ground_top - BUSH_H,
+                true,
+                false,
+            );
+            Self::blit_sprite(matrix, &CLOUD1, CLOUD_W, CLOUD_H, 28, 3, true, false);
+            Self::blit_sprite(matrix, &CLOUD2, CLOUD_W, CLOUD_H, w - 46, 4, true, false);
+        }
+
         Self::blit_sprite(
             matrix,
             &CLOUD1,
@@ -353,48 +402,84 @@ impl MarioClock {
         );
 
         if w >= 128 && h >= 48 {
-            Self::blit_sprite(
-                matrix,
-                &CLOUD_FULL,
-                CLOUD_FULL_W,
-                CLOUD_FULL_H,
-                40,
-                6,
-                true,
-                false,
-            );
-            Self::blit_sprite(
-                matrix,
-                &CLOUD_FULL,
-                CLOUD_FULL_W,
-                CLOUD_FULL_H,
-                72,
-                14,
-                true,
-                false,
-            );
-        }
-        if w >= 256 && h >= 48 {
-            Self::blit_sprite(
-                matrix,
-                &CLOUD_FULL,
-                CLOUD_FULL_W,
-                CLOUD_FULL_H,
-                165,
-                6,
-                true,
-                false,
-            );
-            Self::blit_sprite(
-                matrix,
-                &CLOUD_FULL,
-                CLOUD_FULL_W,
-                CLOUD_FULL_H,
-                198,
-                14,
-                true,
-                false,
-            );
+            if is_base_4x1 || w == 128 {
+                Self::blit_sprite(
+                    matrix,
+                    &CLOUD_FULL,
+                    CLOUD_FULL_W,
+                    CLOUD_FULL_H,
+                    40,
+                    6,
+                    true,
+                    false,
+                );
+                Self::blit_sprite(
+                    matrix,
+                    &CLOUD_FULL,
+                    CLOUD_FULL_W,
+                    CLOUD_FULL_H,
+                    72,
+                    14,
+                    true,
+                    false,
+                );
+                if w >= 256 {
+                    Self::blit_sprite(
+                        matrix,
+                        &CLOUD_FULL,
+                        CLOUD_FULL_W,
+                        CLOUD_FULL_H,
+                        165,
+                        6,
+                        true,
+                        false,
+                    );
+                    Self::blit_sprite(
+                        matrix,
+                        &CLOUD_FULL,
+                        CLOUD_FULL_W,
+                        CLOUD_FULL_H,
+                        198,
+                        14,
+                        true,
+                        false,
+                    );
+                }
+            } else {
+                // Custom tall widths (192x64, 384x64, etc.): distribute clouds outside the centered blocks
+                let scene_left = (w - SCENE) / 2;
+                let mut cx = 28;
+                let mut row_toggle = false;
+                while cx + CLOUD_FULL_W < scene_left - 8 {
+                    Self::blit_sprite(
+                        matrix,
+                        &CLOUD_FULL,
+                        CLOUD_FULL_W,
+                        CLOUD_FULL_H,
+                        cx,
+                        if row_toggle { 14 } else { 6 },
+                        true,
+                        false,
+                    );
+                    row_toggle = !row_toggle;
+                    cx += 34;
+                }
+                let mut rx = scene_left + SCENE + 8;
+                while rx + CLOUD_FULL_W < w - CLOUD_W - 6 {
+                    Self::blit_sprite(
+                        matrix,
+                        &CLOUD_FULL,
+                        CLOUD_FULL_W,
+                        CLOUD_FULL_H,
+                        rx,
+                        if row_toggle { 14 } else { 6 },
+                        true,
+                        false,
+                    );
+                    row_toggle = !row_toggle;
+                    rx += 34;
+                }
+            }
         }
     }
 
@@ -420,6 +505,7 @@ impl MarioClock {
         let h = matrix.height() as i32;
         let is_portrait = h > w;
         let is_wide_tall = h >= 48 && !is_portrait;
+        let is_base_4x1 = (w == 128 && h == 32) || (w == 256 && h == 64);
         let ground_top = if is_portrait { 70 } else { h - GROUND_H };
 
         let (hour_x, minute_x, block_y) = if is_portrait {
@@ -431,6 +517,11 @@ impl MarioClock {
         } else if is_wide_tall {
             let scene_left = (w - SCENE) / 2;
             (scene_left + 13, scene_left + 32, 8)
+        } else if !is_base_4x1 && w >= 160 {
+            let hx = (w * 52) / 100;
+            (hx, hx + 22, 3)
+        } else if !is_base_4x1 && w < 96 {
+            ((w - 41).max(2), (w - 20).max(22), 3)
         } else {
             (w - 46, w - 24, 3)
         };
@@ -746,7 +837,7 @@ impl MarioClock {
                 }
             }
         } else {
-            // 128x32 compact mode shell physics
+            // Compact 32px shell physics (128x32 base, adapts to 192x32, 256x32, 64x32)
             let target_x = ((if self.jump_target == 0 {
                 hour_x
             } else {
@@ -754,16 +845,32 @@ impl MarioClock {
             }) + BLOCK_W / 2
                 - KOOPA_SHELL_W / 2) as f32;
             let pace = 75.0 * speed_scale;
+            let (shell_min, shell_max, run_jump_limit, shell_retreat) = if is_base_4x1 {
+                (20.0f32, 65.0f32, 25.0f32, 55.0f32)
+            } else if w >= 160 {
+                let s_max = (hour_x - 17) as f32;
+                let s_min = (hour_x - 62).max(26) as f32;
+                (s_min, s_max, s_min + 5.0, s_max - 10.0)
+            } else {
+                let s_max = (hour_x - 10).max(12) as f32;
+                let s_min = 4.0f32;
+                (
+                    s_min,
+                    s_max,
+                    (s_min + 4.0).min(s_max),
+                    (s_max - 4.0).max(s_min),
+                )
+            };
 
             match self.phase {
                 Phase::Waiting => {
                     let patrol_speed = 22.0 * speed_scale;
                     self.shell_x += self.shell_dir * patrol_speed * dt;
-                    if self.shell_x >= 65.0 {
-                        self.shell_x = 65.0;
+                    if self.shell_x >= shell_max {
+                        self.shell_x = shell_max;
                         self.shell_dir = -1.0;
-                    } else if self.shell_x <= 20.0 {
-                        self.shell_x = 20.0;
+                    } else if self.shell_x <= shell_min {
+                        self.shell_x = shell_min;
                         self.shell_dir = 1.0;
                     }
                     self.runner_x = -40.0;
@@ -771,18 +878,19 @@ impl MarioClock {
                 Phase::RunIn => {
                     let patrol_speed = 22.0 * speed_scale;
                     self.shell_x += self.shell_dir * patrol_speed * dt;
-                    if self.shell_x >= 65.0 {
-                        self.shell_x = 65.0;
+                    if self.shell_x >= shell_max {
+                        self.shell_x = shell_max;
                         self.shell_dir = -1.0;
-                    } else if self.shell_x <= 20.0 {
-                        self.shell_x = 20.0;
+                    } else if self.shell_x <= shell_min {
+                        self.shell_x = shell_min;
                         self.shell_dir = 1.0;
                     }
 
                     self.runner_x += pace * dt;
                     self.runner_y = (ground_top - MARIO_H) as f32;
-                    if (self.runner_x >= 10.0 && (self.shell_x - self.runner_x) <= 35.0)
-                        || self.runner_x >= 25.0
+                    if (self.runner_x >= (shell_min - 10.0).max(2.0)
+                        && (self.shell_x - self.runner_x) <= 35.0)
+                        || self.runner_x >= run_jump_limit
                     {
                         self.jump_start_x = self.runner_x;
                         self.jump_target_x = self.shell_x;
@@ -825,7 +933,7 @@ impl MarioClock {
                 Phase::RunOut => {
                     self.runner_x += pace * dt;
                     self.runner_y = (ground_top - MARIO_H) as f32;
-                    if self.shell_x > 55.0 {
+                    if self.shell_x > shell_retreat {
                         self.shell_x -= 40.0 * speed_scale * dt;
                     }
                     if self.runner_x > (w + MARIO_JUMP_W + 16) as f32 {

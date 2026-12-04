@@ -313,18 +313,19 @@ impl SonicClock {
 
             Self::draw_green_hill_ground(matrix, w, h, 12);
         } else if h >= 48 {
-            matrix.fill_rect(0, 0, w, 48, sky_blue.0, sky_blue.1, sky_blue.2);
+            let sky_h = h - 16;
+            matrix.fill_rect(0, 0, w, sky_h, sky_blue.0, sky_blue.1, sky_blue.2);
 
             let mountain_col = (32, 144, 96);
             let mut x = 0;
             while x < w {
                 matrix.fill_triangle(
                     x,
-                    48,
+                    sky_h,
                     x + 20,
-                    24,
+                    sky_h - 24,
                     x + 40,
-                    48,
+                    sky_h,
                     mountain_col.0,
                     mountain_col.1,
                     mountain_col.2,
@@ -334,13 +335,65 @@ impl SonicClock {
 
             Self::draw_green_hill_ground(matrix, w, h, 16);
         } else {
-            matrix.fill_rect(0, 0, w, 23, sky_blue.0, sky_blue.1, sky_blue.2);
+            let sky_h = h - 9;
+            matrix.fill_rect(0, 0, w, sky_h, sky_blue.0, sky_blue.1, sky_blue.2);
             Self::draw_green_hill_ground(matrix, w, h, 9);
 
-            matrix.draw_line(120, 10, 118, 23, 160, 112, 48);
-            matrix.draw_line(121, 10, 119, 23, 160, 112, 48);
-            matrix.fill_triangle(114, 8, 120, 6, 126, 8, 0, 180, 0);
-            matrix.fill_triangle(114, 8, 120, 11, 126, 8, 0, 180, 0);
+            // Right Green Hill palm tree (`120` on 128x32, `184` on 192x32)
+            let palm_x = w - 8;
+            matrix.draw_line(palm_x, sky_h - 13, palm_x - 2, sky_h, 160, 112, 48);
+            matrix.draw_line(palm_x + 1, sky_h - 13, palm_x - 1, sky_h, 160, 112, 48);
+            matrix.fill_triangle(
+                palm_x - 6,
+                sky_h - 15,
+                palm_x,
+                sky_h - 17,
+                palm_x + 6,
+                sky_h - 15,
+                0,
+                180,
+                0,
+            );
+            matrix.fill_triangle(
+                palm_x - 6,
+                sky_h - 15,
+                palm_x,
+                sky_h - 12,
+                palm_x + 6,
+                sky_h - 15,
+                0,
+                180,
+                0,
+            );
+
+            // Symmetrical left Green Hill palm + hills on ultra-wide custom ribbons (192x32, 256x32)
+            if w >= 160 {
+                let lp = 8;
+                matrix.draw_line(lp, sky_h - 13, lp + 2, sky_h, 160, 112, 48);
+                matrix.draw_line(lp + 1, sky_h - 13, lp + 3, sky_h, 160, 112, 48);
+                matrix.fill_triangle(
+                    lp - 6,
+                    sky_h - 15,
+                    lp,
+                    sky_h - 17,
+                    lp + 6,
+                    sky_h - 15,
+                    0,
+                    180,
+                    0,
+                );
+                matrix.fill_triangle(
+                    lp - 6,
+                    sky_h - 15,
+                    lp,
+                    sky_h - 12,
+                    lp + 6,
+                    sky_h - 15,
+                    0,
+                    180,
+                    0,
+                );
+            }
         }
     }
 
@@ -570,7 +623,11 @@ impl SonicClock {
                         }
                     }
                 } else {
-                    let target_x = if h >= 48 { 36.0 } else { 10.0 };
+                    let target_x = if h >= 48 {
+                        ((w - 88) / 2 - 48).max(2) as f32
+                    } else {
+                        ((w - 66) / 2 - 21).max(2) as f32
+                    };
                     self.sonic_x += 130.0 * dt;
                     if self.sonic_x >= target_x {
                         self.sonic_x = target_x;
@@ -710,29 +767,50 @@ impl SonicClock {
                 }
             }
         } else if h >= 48 {
-            Self::blit_sprite(
-                matrix,
-                &SONIC_ITEM_BOX_PAL,
-                &SONIC_ITEM_BOX_PIXELS,
-                SONIC_ITEM_BOX_W,
-                SONIC_ITEM_BOX_H,
-                52,
-                16,
-                false,
-            );
-            Self::draw_arcade_time(matrix, 84, 15, &time_buf, yellow_time, 4);
-            Self::blit_sprite(matrix, ring_pal, ring_pix, 16, 16, 178, 22, false);
-            let moto_x = 208 + moto_offset as i32;
-            Self::blit_sprite(
-                matrix,
-                &SONIC_MOTOBUG_PAL,
-                &SONIC_MOTOBUG_PIXELS,
-                SONIC_MOTOBUG_W,
-                SONIC_MOTOBUG_H,
-                moto_x,
-                64 - 16 - 29,
-                moto_flip,
-            );
+            let (scale, tw) = if w < 96 { (2, 44) } else { (4, 88) };
+            let time_x = (w - tw) / 2;
+            let sky_h = h - 16;
+            let time_y = (sky_h - 5 * scale) / 2 + 1;
+            let box_x = (time_x - 32).max(2);
+            let box_y = sky_h - 32;
+            if w >= 128 {
+                Self::blit_sprite(
+                    matrix,
+                    &SONIC_ITEM_BOX_PAL,
+                    &SONIC_ITEM_BOX_PIXELS,
+                    SONIC_ITEM_BOX_W,
+                    SONIC_ITEM_BOX_H,
+                    box_x,
+                    box_y,
+                    false,
+                );
+            }
+            Self::draw_arcade_time(matrix, time_x, time_y, &time_buf, yellow_time, scale);
+            if time_x + tw + 22 <= w {
+                Self::blit_sprite(
+                    matrix,
+                    ring_pal,
+                    ring_pix,
+                    16,
+                    16,
+                    time_x + tw + 6,
+                    sky_h - 26,
+                    false,
+                );
+            }
+            if w >= 176 {
+                let moto_x = (w - 48) + moto_offset as i32;
+                Self::blit_sprite(
+                    matrix,
+                    &SONIC_MOTOBUG_PAL,
+                    &SONIC_MOTOBUG_PIXELS,
+                    SONIC_MOTOBUG_W,
+                    SONIC_MOTOBUG_H,
+                    moto_x,
+                    sky_h - 29,
+                    moto_flip,
+                );
+            }
 
             if self.phase != Phase::Idle {
                 if self.phase == Phase::JumpStrike || self.phase == Phase::Impact {
@@ -747,7 +825,7 @@ impl SonicClock {
                         false,
                     );
                     if self.phase == Phase::Impact {
-                        matrix.fill_circle(52 + 16, 16 + 16, 5, 255, 255, 255);
+                        matrix.fill_circle(box_x + 16, box_y + 16, 5, 255, 255, 255);
                     }
                 } else {
                     Self::blit_sprite(
@@ -763,8 +841,26 @@ impl SonicClock {
                 }
             }
         } else {
-            Self::blit_sprite(matrix, ring_pal, ring_pix, 16, 16, 10, 6, false);
-            Self::draw_arcade_time(matrix, 31, 6, &time_buf, yellow_time, 3);
+            let (scale, tw) = if w < 80 { (2, 44) } else { (3, 66) };
+            let time_x = (w - tw) / 2;
+            let ring_x = (time_x - 21).max(2);
+            if w >= 96 {
+                Self::blit_sprite(matrix, ring_pal, ring_pix, 16, 16, ring_x, 6, false);
+            }
+            Self::draw_arcade_time(matrix, time_x, 6, &time_buf, yellow_time, scale);
+            // Symmetrical right Golden Ring on ultra-wide 32px ribbons (e.g. 192x32, 256x32)
+            if w >= 160 {
+                Self::blit_sprite(
+                    matrix,
+                    ring_pal,
+                    ring_pix,
+                    16,
+                    16,
+                    time_x + tw + 5,
+                    6,
+                    false,
+                );
+            }
 
             if self.phase != Phase::Idle {
                 if self.phase == Phase::JumpStrike || self.phase == Phase::Impact {
@@ -779,7 +875,7 @@ impl SonicClock {
                         false,
                     );
                     if self.phase == Phase::Impact {
-                        matrix.fill_circle(20, 14, 3, 255, 255, 255);
+                        matrix.fill_circle(ring_x + 10, 14, 3, 255, 255, 255);
                     }
                 } else {
                     Self::blit_sprite(

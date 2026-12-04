@@ -1531,7 +1531,7 @@
         <div class="kpi-card">
           <div class="kpi-label" data-i18n="kpi_adoption">Latest Release Adoption</div>
           <div class="kpi-value" id="kpi-adoption-val">—</div>
-          <div class="kpi-sub" id="kpi-latest-ver">Latest: v4.3.1</div>
+          <div class="kpi-sub" id="kpi-latest-ver">Latest: v4.4.0</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label" data-i18n="kpi_arch">64-bit (aarch64) OS Share</div>
@@ -1875,8 +1875,54 @@
 
     const FALLBACK_POSTS = {
       project: "rpi",
-      latest_version: "v4.3.1",
+      latest_version: "v4.4.0",
       posts: [
+        {
+          version: "v4.4.0",
+          date: "2026-12-04",
+          tags: ["NEW", "PERF", "FIX"],
+          media: "changelog/media/rpi-agenda-celebration.svg",
+          release_url: "https://github.com/red77290/ArcadeMatrix_RPI/releases/tag/v4.4.0",
+          title: {
+            en: "Offline RGB888 Showcase Sync, Giant LED Wall Scaling & Ultra-Wide Custom Panel Layouts",
+            fr: "Sync Showcase GIF RGB888 Hors Ligne, Murs LED Géants & Layouts Panoramiques Sur-Mesure",
+            es: "Sync Showcase GIF RGB888 Sin Conexión, Muros LED Gigantes y Diseños Panorámicos a Medida"
+          },
+          summary: {
+            en: "Adds zero-server 24-bit RGB888 GIF Console Sync from SD, integer UI scaling + pixel_mapper for giant HUB75 walls, native widescreen layouts for animated clocks, Crypto & Stock on non-standard ratios (192x32+), and MUGEN SFFv1/ACT palette fixes.",
+            fr: "Apporte la Sync Console GIF RGB888 24-bit hors ligne sur carte SD, le scaling entier ui_scale + pixel_mapper pour murs LED géants, l'adaptation panoramique des horloges animées, Crypto & Bourse sur ratios custom (192x32+), et les correctifs de palettes MUGEN SFFv1/ACT.",
+            es: "Añade Sync Consola GIF RGB888 24-bit sin servidor desde SD, escalado entero ui_scale + pixel_mapper para muros LED gigantes, diseños panorámicos para relojes animados, Cripto y Bolsa en ratios personalizados (192x32+), y mejoras de paletas MUGEN SFFv1/ACT."
+          },
+          before_after: {
+            before: {
+              en: "Animated in-game Showcase clips required a live remote Showcase server, giant chained walls lacked integer UI scaling, and non-4:1 custom ribbons like 192x32 left dark margins on animated clocks or required two pages on Crypto & Stock.",
+              fr: "Les animations Showcase en jeu exigeaient un serveur distant actif, les murs LED géants manquaient d'échelle UI entière, et les rubans custom hors 4:1 comme 192x32 laissaient des bords vides sur les horloges animées ou alternaient 2 pages sur Crypto & Bourse.",
+              es: "Las animaciones Showcase en juego requerían un servidor remoto activo, los muros LED gigantes carecían de escala entera y los paneles personalizados como 192x32 dejaban bordes vacíos en relojes animados o alternaban 2 páginas en Cripto y Bolsa."
+            },
+            after: {
+              en: "Zero-allocation 24-bit RGB888 GIF playback straight from SD (with Hybrid fallback & crisp 1x marquees on giant walls), full-bleed widescreen scenery + unlocked 192x32 clocks (Metal Slug, Pokédex, World Map, Words), and unified quote + sparkline split cards for Crypto & Stock.",
+              fr: "Lecture GIF RGB888 24-bit sans serveur depuis la carte SD (avec mode Hybride & marquees 1x nets sur murs géants), décors panoramiques + déblocage 192x32 (Metal Slug, Pokédex, Carte du Monde, Mots), et vue unifiée cours + courbe côte à côte sur Crypto & Bourse.",
+              es: "Reproducción GIF RGB888 24-bit directa desde SD (con modo Híbrido y marquees 1x nítidos en muros gigantes), escenarios panorámicos + relojes 192x32 desbloqueados (Metal Slug, Pokédex, Mapa Mundial, Palabras), y vista dividida cotización + gráfico en Cripto y Bolsa."
+            }
+          },
+          highlights: {
+            en: [
+              "NEW — Offline & Hybrid RGB888 Showcase GIF Sync: Instant local SD playback (`gifs/game_gifs/<system>/<rom>.gif`) with streaming GIF decoder, 64 MB safety cap, and priority over stale negative marquee caches.",
+              "NEW — Giant LED Wall Scaling & Custom Aspect-Ratio Layouts: Integer `ui_scale` (`auto`/`1x`..`4x`) + `pixel_mapper` (`U-mapper`, `V-mapper`, `Rotate`), crisp native `1x` marquees, full-width animated clocks (`Mario`, `Metal Slug`, `Sonic`, `Mega Man`, `Castlevania`, `Binary`, `Pokédex`, `World Map`, `Words`), and unified `192x32+` split view for `Crypto` & `Stock` with zero pixel change on `128x32` / `256x64`.",
+              "FIX — MQTT Data `screen_title` displayed while connecting (with localized EN/FR/ES status & accent folding) and accurate Elecbyte `.act` / chained SFFv1 shared palettes in `mugen_extractor`."
+            ],
+            fr: [
+              "NEW — Sync Showcase GIF RGB888 Hors Ligne & Hybride : Lecture instantanée depuis la carte SD (`gifs/game_gifs/<system>/<rom>.gif`) avec décodage GIF en flux, plafond mémoire de 64 Mo et priorité sur le cache négatif.",
+              "NEW — Murs LED Géants & Ratios Custom (`192x32+`) : Échelle entière `ui_scale` (`auto`/`1x`..`4x`) + `pixel_mapper` (`U-mapper`, `V-mapper`, `Rotate`), marquees `1x` pleine finesse, horloges animées plein cadre (`Mario`, `Metal Slug`, `Sonic`, `Mega Man`, `Castlevania`, `Binaire`, `Pokédex`, `Carte du Monde`, `Mots`) et vue côte à côte unifiée `Crypto` & `Bourse` sur `192x32+` sans aucun impact sur `128x32` / `256x64`.",
+              "FIX — Affichage du `screen_title` MQTT Data dès la connexion (statuts localisés EN/FR/ES + accents) et décodage fidèle des palettes Elecbyte `.act` / SFFv1 chaînées dans `mugen_extractor`."
+            ],
+            es: [
+              "NEW — Sync Showcase GIF RGB888 Offline e Híbrido: Reproducción instantánea desde tarjeta SD (`gifs/game_gifs/<system>/<rom>.gif`) con decodificación GIF en streaming, límite seguro de 64 MB y prioridad sobre caché negativa.",
+              "NEW — Muros LED Gigantes y Ratios Personalizados (`192x32+`): Escala entera `ui_scale` (`auto`/`1x`..`4x`) + `pixel_mapper` (`U-mapper`, `V-mapper`, `Rotate`), marquees `1x` nítidos, relojes animados panorámicos (`Mario`, `Metal Slug`, `Sonic`, `Mega Man`, `Castlevania`, `Binario`, `Pokédex`, `Mapa Mundial`, `Palabras`) y vista dividida unificada `Cripto` y `Bolsa` en `192x32+` con cero impacto en `128x32` / `256x64`.",
+              "FIX — Título `screen_title` visible durante la conexión en MQTT Data (estados localizados EN/FR/ES + acentos) y paletas Elecbyte `.act` / SFFv1 encadenadas precisas en `mugen_extractor`."
+            ]
+          }
+        },
         {
           version: "v4.3.1",
           date: "2026-11-21",
@@ -2073,7 +2119,7 @@
           new_7d: 0,
           new_30d: 0,
           total_known: 0,
-          latest_version: "v4.3.1",
+          latest_version: "v4.4.0",
           latest_adoption_pct: 0,
           github_downloads_total: 0,
           github_latest_downloads: 0
@@ -2565,7 +2611,7 @@
       const totalKnown = Number(kpis.total_known || 0);
       const new30d = Number(kpis.new_30d || 0);
       const new7d = Number(kpis.new_7d || 0);
-      const latestVer = kpis.latest_version || "v4.3.1";
+      const latestVer = kpis.latest_version || "v4.4.0";
       const adoptionPct = Number(kpis.latest_adoption_pct || 0);
 
       document.getElementById("kpi-active-val").textContent = isLive ? String(active30d) : "—";

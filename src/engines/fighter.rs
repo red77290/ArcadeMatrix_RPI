@@ -173,12 +173,17 @@ pub struct FighterChar {
     pub name: String,
     pub meta: FighterIndexMeta,
     pub anims: HashMap<String, FighterSprite>,
+    pub is_32px: bool,
 }
 
 impl FighterChar {
     pub fn load_char<P: AsRef<Path>>(dir: P, meta: FighterIndexMeta) -> Option<Self> {
         let dir = dir.as_ref();
         let name = dir.file_name()?.to_str()?.to_string();
+        let is_32px = dir
+            .parent()
+            .map(|p| p.to_string_lossy().contains("32"))
+            .unwrap_or(false);
         let max_frames = 40;
 
         let mut anims = HashMap::new();
@@ -271,7 +276,12 @@ impl FighterChar {
             try_load(action, &[&format!("{}.fgt", action)]);
         }
 
-        Some(Self { name, meta, anims })
+        Some(Self {
+            name,
+            meta,
+            anims,
+            is_32px,
+        })
     }
 
     pub fn compute_stand_bounds(&self) -> (i32, i32) {
@@ -393,58 +403,93 @@ impl FighterEngine {
         }
     }
 
+    /// Computes `(scale, y1, y2)` for a fighter pair on `(matrix_width, matrix_height)`.
+    ///
+    /// - On `4:3` CRT panels (`is_landscape_4x3_family`), both fighters share a single ground
+    ///   line `ground_y_screen = (matrix_height as i32 - 1).max((2 + tallest) * scale)`:
+    ///   - When the tallest standing sprite (`ground_y - head_y`) fits vertically inside the
+    ///     panel, `ground_y_screen = matrix_height - 1` so both fighters stand firmly on the
+    ///     bottom edge instead of floating in mid-air.
+    ///   - When a tall sprite exceeds the panel's vertical resolution (e.g. Gouki `108px` on
+    ///     `128x96`, or `fighters_64` on `96x72`), `ground_y_screen` drops below the bottom
+    ///     edge (`(2 + tallest) * scale > matrix_height - 1`) so the tallest head stays pinned
+    ///     at `y = 2 * scale` (`2px` below top at `1x`, preserving walk-bob headroom) and both
+    ///     fighters share that imaginary off-screen ground line with overflow cropped at the legs.
+    /// - All non-`4:3` layouts (`128x32`, `256x64`, `192x32`, TATE, etc.) retain their exact
+    ///   existing placement untouched.
+    pub(crate) fn compute_pair_placement(
+        matrix_width: u32,
+        matrix_height: u32,
+        is_32px: bool,
+        c1_meta: &FighterIndexMeta,
+        c2_meta: &FighterIndexMeta,
+    ) -> (i32, i32, i32) {
+        let is_tate = matrix_width < 48 || matrix_height > (matrix_width * 3) / 2;
+        let is_4x3 = crate::core::types::DisplayGeometry::is_landscape_4x3_family(
+            matrix_width,
+            matrix_height,
+        );
+        let scale = if is_tate {
+            if matrix_width >= 96 && is_32px {
+                (matrix_width / 64) as i32
+            } else {
+                1
+            }
+        } else if is_4x3 {
+            if is_32px {
+                (matrix_height / 32).min(matrix_width / 64) as i32
+            } else {
+                (matrix_height / 64).min(matrix_width / 128) as i32
+            }
+        } else if matrix_height >= 64 && is_32px {
+            (matrix_height / 32) as i32
+        } else {
+            1
+        }
+        .max(1);
+
+        let (y1, y2) = if is_tate {
+            let ground_y_screen = matrix_height as i32 - 1;
+            (
+                ground_y_screen - (c1_meta.ground_y * scale),
+                ground_y_screen - (c2_meta.ground_y * scale),
+            )
+        } else if is_4x3 {
+            let h1 = (c1_meta.ground_y - c1_meta.head_y).max(0);
+            let h2 = (c2_meta.ground_y - c2_meta.head_y).max(0);
+            let tallest = h1.max(h2);
+            let head_safe_ground_y = (2 + tallest) * scale;
+            let ground_y_screen = (matrix_height as i32 - 1).max(head_safe_ground_y);
+            (
+                ground_y_screen - (c1_meta.ground_y * scale),
+                ground_y_screen - (c2_meta.ground_y * scale),
+            )
+        } else {
+            let y1 = (1 - c1_meta.head_y) * scale;
+            let ground_y_screen = (1 - c1_meta.head_y) + (c1_meta.ground_y * scale);
+            let y2 = ground_y_screen - (c2_meta.ground_y * scale);
+            (y1, y2)
+        };
+
+        (scale, y1, y2)
+    }
+
     pub fn on_display_geometry_changed(&mut self, geometry: &crate::core::types::DisplayGeometry) {
         self.matrix_width = geometry.logical_width;
         self.matrix_height = geometry.logical_height;
         if self.active {
-            let is_tate =
-                self.matrix_width < 48 || self.matrix_height > (self.matrix_width * 3) / 2;
-            let (mut p1_scale, mut p1_ground_y, mut p1_head_y) = (1, 32, 0);
-            if let Some(ref mut p1) = self.p1 {
-                let is_32px = p1.character.meta.width <= 32;
-                let scale = if is_tate {
-                    if self.matrix_width >= 96 && is_32px {
-                        (self.matrix_width / 64) as i32
-                    } else {
-                        1
-                    }
-                } else if self.matrix_height >= 64 && is_32px {
-                    (self.matrix_height / 32) as i32
-                } else {
-                    1
-                }
-                .max(1);
+            if let (Some(ref mut p1), Some(ref mut p2)) = (&mut self.p1, &mut self.p2) {
+                let (scale, y1, y2) = Self::compute_pair_placement(
+                    self.matrix_width,
+                    self.matrix_height,
+                    p1.character.is_32px,
+                    &p1.character.meta,
+                    &p2.character.meta,
+                );
                 p1.scale = scale;
-                p1_scale = scale;
-                p1_ground_y = p1.character.meta.ground_y as i32;
-                p1_head_y = p1.character.meta.head_y as i32;
-                p1.y = if is_tate {
-                    (self.matrix_height as i32 - 1) - (p1_ground_y * scale)
-                } else {
-                    (1 - p1_head_y) * scale
-                };
-            }
-            if let Some(ref mut p2) = self.p2 {
-                let is_32px = p2.character.meta.width <= 32;
-                let scale = if is_tate {
-                    if self.matrix_width >= 96 && is_32px {
-                        (self.matrix_width / 64) as i32
-                    } else {
-                        1
-                    }
-                } else if self.matrix_height >= 64 && is_32px {
-                    (self.matrix_height / 32) as i32
-                } else {
-                    1
-                }
-                .max(1);
+                p1.y = y1;
                 p2.scale = scale;
-                p2.y = if is_tate {
-                    (self.matrix_height as i32 - 1) - (p2.character.meta.ground_y as i32 * scale)
-                } else {
-                    let ground_y = (1 - p1_head_y) + (p1_ground_y * p1_scale);
-                    ground_y - (p2.character.meta.ground_y as i32 * scale)
-                };
+                p2.y = y2;
             }
         }
     }
@@ -627,36 +672,13 @@ impl FighterEngine {
             let c2 = FighterChar::load_char(&char2_dir, meta2.clone());
             if let (Some(c1), Some(c2)) = (c1, c2) {
                 let is_32px = dir_path.to_string_lossy().contains("32");
-                let scale = if is_tate {
-                    if matrix_width >= 96 && is_32px {
-                        (matrix_width / 64) as i32
-                    } else {
-                        1
-                    }
-                } else if matrix_height >= 64 && is_32px {
-                    (matrix_height / 32) as i32
-                } else {
-                    1
-                }
-                .max(1);
-
-                let (y1, y2) = if is_tate {
-                    // In TATE mode, fighters stand on the very bottom pixel of the screen: groundY = screenH - 1
-                    let ground_y_screen = matrix_height as i32 - 1;
-                    (
-                        ground_y_screen - (c1.meta.ground_y as i32 * scale),
-                        ground_y_screen - (c2.meta.ground_y as i32 * scale),
-                    )
-                } else {
-                    // Place P1 at 1 pixel from the top of the screen
-                    let y1 = (1 - c1.meta.head_y as i32) * scale;
-                    // Align ground line to P1's physical feet
-                    let ground_y_screen =
-                        (1 - c1.meta.head_y as i32) + (c1.meta.ground_y as i32 * scale);
-                    // Place P2 on the exact same ground line
-                    let y2 = ground_y_screen - (c2.meta.ground_y as i32 * scale);
-                    (y1, y2)
-                };
+                let (scale, y1, y2) = Self::compute_pair_placement(
+                    matrix_width,
+                    matrix_height,
+                    is_32px,
+                    &c1.meta,
+                    &c2.meta,
+                );
 
                 let mut mirrored_c2 = c2.clone();
                 for anim in mirrored_c2.anims.values_mut() {
@@ -1186,5 +1208,101 @@ mod tests {
         assert_eq!(meta.origin_x, -15);
         assert_eq!(meta.has_special, true);
         assert_eq!(meta.has_super, false);
+    }
+
+    #[test]
+    fn test_fighter_4x3_head_safe_overflow_vs_floor_anchor() {
+        // Real fighters_64 metrics from ArcadeMatrix-Assets:
+        // Chun-Li: stand_h = 117 - 60 = 57px (shorter than 96px)
+        let chunli = FighterIndexMeta {
+            height: 58,
+            ground_y: 117,
+            head_y: 60,
+            origin_x: 47,
+            width: 106,
+            has_special: true,
+            has_super: true,
+        };
+        // Haohmaru: stand_h = 111 - 48 = 63px (shorter than 96px)
+        let haohmaru = FighterIndexMeta {
+            height: 64,
+            ground_y: 111,
+            head_y: 48,
+            origin_x: 45,
+            width: 105,
+            has_special: true,
+            has_super: true,
+        };
+        // Gouki: stand_h = 121 - 13 = 108px (EXCEEDS 128x96 vertical resolution!)
+        let gouki = FighterIndexMeta {
+            height: 111,
+            ground_y: 121,
+            head_y: 13,
+            origin_x: 53,
+            width: 125,
+            has_special: true,
+            has_super: true,
+        };
+        // Bison: stand_h = 121 - 17 = 104px (also exceeds 128x96)
+        let bison = FighterIndexMeta {
+            height: 108,
+            ground_y: 121,
+            head_y: 17,
+            origin_x: 60,
+            width: 181,
+            has_special: true,
+            has_super: true,
+        };
+
+        // 1. Shorter sprites on 128x96: stand cleanly on floor y = 95, heads well inside [2..95]
+        let (scale, y1, y2) =
+            FighterEngine::compute_pair_placement(128, 96, false, &haohmaru, &chunli);
+        assert_eq!(scale, 1);
+        assert_eq!(y1 + haohmaru.ground_y, 95);
+        assert_eq!(y2 + chunli.ground_y, 95);
+        assert!(y1 + haohmaru.head_y >= 2);
+        assert!(y2 + chunli.head_y >= 2);
+
+        // 2. Taller sprites on 128x96 (Gouki 108px > 96px):
+        // Ground drops to 110 (> 95) so Gouki's head stays at y = 2 (walk-bob safe!),
+        // both fighters share the exact same imaginary off-screen ground line, and ankles crop below y = 95.
+        let (scale, y1, y2) = FighterEngine::compute_pair_placement(128, 96, false, &gouki, &bison);
+        assert_eq!(scale, 1);
+        assert_eq!(y1 + gouki.head_y, 2, "Tallest head must sit 2px below top");
+        assert_eq!(y2 + bison.head_y, 6);
+        assert_eq!(
+            y1 + gouki.ground_y,
+            y2 + bison.ground_y,
+            "Both fighters must share the exact same imaginary off-screen ground line"
+        );
+        assert_eq!(y1 + gouki.ground_y, 110);
+
+        // 3. Multiples (96x72 and 256x192 at 1x): never decapitates when sprite exceeds height
+        let (scale_72, y1_72, _) =
+            FighterEngine::compute_pair_placement(96, 72, false, &gouki, &chunli);
+        assert_eq!(scale_72, 1);
+        assert_eq!(y1_72 + gouki.head_y, 2);
+
+        let (scale_192, y1_192, y2_192) =
+            FighterEngine::compute_pair_placement(256, 192, false, &gouki, &bison);
+        assert_eq!(scale_192, 2);
+        assert_eq!(y1_192 + gouki.head_y * scale_192, 4);
+        assert_eq!(
+            y1_192 + gouki.ground_y * scale_192,
+            y2_192 + bison.ground_y * scale_192
+        );
+
+        // 4. Strict zero-regression on 128x32 and 256x64 (exact legacy formulas preserved)
+        let (s_32, y1_32, y2_32) =
+            FighterEngine::compute_pair_placement(128, 32, true, &gouki, &bison);
+        assert_eq!(s_32, 1);
+        assert_eq!(y1_32, 1 - gouki.head_y);
+        assert_eq!(y2_32, (1 - gouki.head_y) + gouki.ground_y - bison.ground_y);
+
+        let (s_64, y1_64, y2_64) =
+            FighterEngine::compute_pair_placement(256, 64, false, &gouki, &bison);
+        assert_eq!(s_64, 1);
+        assert_eq!(y1_64, 1 - gouki.head_y);
+        assert_eq!(y2_64, (1 - gouki.head_y) + gouki.ground_y - bison.ground_y);
     }
 }

@@ -41,9 +41,8 @@ impl WorldMapClock {
     ) {
         let w = matrix.width() as i32;
         let h = matrix.height() as i32;
-        let d = cwscene::divisor(h);
-        let ox = cwscene::origin_x(w, h);
-        let oy = cwscene::origin_y(h);
+        let is_4x3 =
+            crate::core::types::DisplayGeometry::is_landscape_4x3_family(w as u32, h as u32);
 
         // Offset of the configured timezone, taken from the running clock.
         let local = Local::now();
@@ -54,6 +53,82 @@ impl WorldMapClock {
         let utc = Utc::now();
         let utc_hours = utc.hour() as f32 + utc.minute() as f32 / 60.0;
         let sun_col = Self::column_for_offset(12.0 - utc_hours);
+
+        if is_4x3 && h >= 72 {
+            let up = (h / 88).max(1);
+            let map_draw_h = MAP_H * up;
+            let hdr_h = ((h - map_draw_h) * 32 / 100).max(6);
+            let map_top = hdr_h;
+            let ox = (w - 64 * up) / 2;
+
+            // Subtle deep-ocean header & footer telemetry bands
+            matrix.fill_rect(0, 0, w, h, 4, 12, 28);
+            matrix.fill_rect(0, hdr_h - 1, w, 1, 28, 70, 110);
+            if map_top + map_draw_h < h {
+                matrix.fill_rect(0, map_top + map_draw_h, w, 1, 28, 70, 110);
+            }
+
+            for py in 0..map_draw_h {
+                let draw_y = map_top + py;
+                if draw_y >= h {
+                    break;
+                }
+                let sy = (py / up).clamp(0, MAP_H - 1);
+                for px in 0..w {
+                    let scene_x = (px - ox).div_euclid(up);
+                    let col = (offset + scene_x).rem_euclid(MAP_W);
+                    let mut c = WORLD_MAP[(sy * MAP_W + col) as usize];
+                    if c == MAP_MASK {
+                        continue;
+                    }
+                    let mut away = (col - sun_col).abs();
+                    if away > MAP_W / 2 {
+                        away = MAP_W - away;
+                    }
+                    if away > 6 * TZ_SIZE {
+                        let r = (c >> 11) & 0x1F;
+                        let g = (c >> 5) & 0x3F;
+                        let b = c & 0x1F;
+                        c = ((r / 3) << 11) | ((g / 3) << 5) | (b / 3);
+                    }
+                    cwscene::put(matrix, px, draw_y, c);
+                }
+            }
+
+            let marker_x = ox + HOME_COLUMN * up;
+            for mw_dx in 0..up {
+                for y in map_top..(map_top + map_draw_h).min(h) {
+                    cwscene::put(matrix, marker_x + mw_dx, y, MARKER);
+                }
+            }
+
+            let text = format!("{:02}:{:02}", hours, minutes);
+            let ftr_top = (map_top + map_draw_h + 1).min(h - 8);
+            let ftr_h = (h - ftr_top).max(8);
+            let mut t_scale = (scale.max(1) * up as u32) as f32;
+            let (_, mut tw, mut th) = font.get_pixel_map(&text, t_scale);
+            while t_scale > 1.0 && (tw > w - 6 || th > ftr_h - 2) {
+                t_scale -= 1.0;
+                let (_, nw, nh) = font.get_pixel_map(&text, t_scale);
+                tw = nw;
+                th = nh;
+            }
+            BaseRenderer::draw_text_at(
+                matrix,
+                &text,
+                font,
+                t_scale,
+                ((w - tw) / 2).max(1),
+                ftr_top + ((ftr_h - th) / 2).max(0),
+                (255, 255, 255),
+                (0, 0, 0),
+            );
+            return;
+        }
+
+        let d = cwscene::divisor(h);
+        let ox = cwscene::origin_x(w, h);
+        let oy = cwscene::origin_y(h);
 
         for py in 0..(MAP_H / d) {
             let sy = py * d;

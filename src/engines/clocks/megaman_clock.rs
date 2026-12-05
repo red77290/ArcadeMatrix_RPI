@@ -503,6 +503,8 @@ impl MegamanClock {
         let is_base_128x32 = w == 128 && h == 32;
         let ground_top = h - if is_wide_tall { GROUND_TILE_H } else { 6 };
 
+        let is_4x3 =
+            crate::core::types::DisplayGeometry::is_landscape_4x3_family(w as u32, h as u32);
         let (hour_x, min_x, pod_y) = if is_portrait {
             if w >= 64 {
                 (12, 38, 10)
@@ -511,7 +513,8 @@ impl MegamanClock {
             }
         } else if is_wide_tall {
             let mid_x = w / 2;
-            (mid_x - 28, mid_x + 4, 10)
+            let py = if is_4x3 { ((h * 26) / 100).max(10) } else { 10 };
+            (mid_x - 28, mid_x + 4, py)
         } else if !is_base_128x32 && w >= 160 {
             let mid_x = (w * 52) / 100;
             (mid_x - 27, mid_x, 6)

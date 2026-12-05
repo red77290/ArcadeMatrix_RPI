@@ -762,6 +762,165 @@ impl Engine for DashboardEngine {
                     );
                 }
             }
+        } else if crate::core::types::DisplayGeometry::is_landscape_4x3_family(w as u32, h as u32) {
+            // ================================================================
+            // 4:3 CRT COCKPIT GRID (96x72, 128x96, 192x144, 256x192, 384x288)
+            // ================================================================
+            let gap = if h >= 96 { 2 } else { 1 };
+            let has_markets = self.show_markets && !data.markets.is_empty();
+            let has_world = self.show_world_clock && !data.world_times.is_empty();
+            let has_mid = (has_world && self.show_weather) || self.show_sysinfo;
+
+            let bot_h = if has_markets {
+                ((h * 22) / 100).max(16)
+            } else {
+                0
+            };
+            let rem_after_bot = h - if bot_h > 0 { bot_h + gap } else { 0 };
+            let (top_h, mid_h) = if has_mid {
+                let mh_band = ((rem_after_bot * 36) / 100).max(18);
+                (rem_after_bot - mh_band - gap, mh_band)
+            } else {
+                (rem_after_bot, 0)
+            };
+
+            // 1. Top Band: Square Watch Dial / Clock on left + Weather (or World Clocks) on right
+            let mut top_x = self.offset_x;
+            if self.show_clock {
+                let clock_w = if self.show_weather || (!has_mid && has_world) {
+                    top_h.min(w / 2)
+                } else {
+                    w
+                };
+                let clock_rect = Rect::new(top_x, self.offset_y, clock_w, top_h);
+                match self.clock_mode {
+                    ClockMode::WatchDial => render_analog_watch_dial(
+                        matrix,
+                        &clock_rect,
+                        hours,
+                        minutes,
+                        seconds,
+                        sub_second,
+                        day,
+                        &theme_palette,
+                        self.show_seconds,
+                        self.show_date,
+                    ),
+                    ClockMode::Digital => render_digital_clock(
+                        matrix,
+                        &clock_rect,
+                        hours,
+                        minutes,
+                        seconds,
+                        day,
+                        month,
+                        &theme_palette,
+                        self.show_seconds,
+                        self.show_date,
+                        is_24h,
+                        active_lang,
+                    ),
+                    ClockMode::Minimal => render_digital_clock(
+                        matrix,
+                        &clock_rect,
+                        hours,
+                        minutes,
+                        seconds,
+                        day,
+                        month,
+                        &theme_palette,
+                        false,
+                        false,
+                        is_24h,
+                        active_lang,
+                    ),
+                }
+                top_x += clock_w + gap;
+            }
+
+            let top_right_w = (self.offset_x + w) - top_x;
+            if top_right_w >= 16 {
+                let right_rect = Rect::new(top_x, self.offset_y, top_right_w, top_h);
+                if self.show_weather {
+                    render_climate_slot(
+                        matrix,
+                        &right_rect,
+                        data.temp_c,
+                        is_fahrenheit,
+                        data.weather_code,
+                        &theme_palette,
+                    );
+                } else if has_world {
+                    render_world_clock_slot(
+                        matrix,
+                        &right_rect,
+                        &data.world_times,
+                        seconds,
+                        &utc,
+                        &theme_palette,
+                        is_24h,
+                    );
+                }
+            }
+
+            // 2. Middle Band: World Clocks + SysInfo side-by-side across full width
+            if mid_h > 0 {
+                let mid_y = self.offset_y + top_h + gap;
+                let world_in_mid = has_world && self.show_weather;
+                if world_in_mid && self.show_sysinfo {
+                    let left_w = (w - gap) / 2;
+                    let right_w = w - gap - left_w;
+                    let w_rect = Rect::new(self.offset_x, mid_y, left_w, mid_h);
+                    render_world_clock_slot(
+                        matrix,
+                        &w_rect,
+                        &data.world_times,
+                        seconds,
+                        &utc,
+                        &theme_palette,
+                        is_24h,
+                    );
+                    let s_rect = Rect::new(self.offset_x + left_w + gap, mid_y, right_w, mid_h);
+                    render_sysinfo_slot(
+                        matrix,
+                        &s_rect,
+                        data.cpu_usage,
+                        data.ram_usage,
+                        data.wifi_rssi,
+                        seconds,
+                        &theme_palette,
+                    );
+                } else if world_in_mid {
+                    let w_rect = Rect::new(self.offset_x, mid_y, w, mid_h);
+                    render_world_clock_slot(
+                        matrix,
+                        &w_rect,
+                        &data.world_times,
+                        seconds,
+                        &utc,
+                        &theme_palette,
+                        is_24h,
+                    );
+                } else if self.show_sysinfo {
+                    let s_rect = Rect::new(self.offset_x, mid_y, w, mid_h);
+                    render_sysinfo_slot(
+                        matrix,
+                        &s_rect,
+                        data.cpu_usage,
+                        data.ram_usage,
+                        data.wifi_rssi,
+                        seconds,
+                        &theme_palette,
+                    );
+                }
+            }
+
+            // 3. Bottom Band: Full-Width Infinite Market Ticker
+            if bot_h > 0 {
+                let bot_y = self.offset_y + h - bot_h;
+                let bot_rect = Rect::new(self.offset_x, bot_y, w, bot_h);
+                render_market_ticker(matrix, &bot_rect, &data.markets, now_ms(), &theme_palette);
+            }
         } else if is_wide {
             // ================================================================
             // WIDESCREEN Responsive Geometry (128x32, 128x64, 256x64)

@@ -285,7 +285,14 @@ impl AgendaRenderer {
                         }
                     }
 
-                    let page_rows = shown.min(4);
+                    let max_rows = if crate::core::types::DisplayGeometry::is_landscape_4x3_family(
+                        w as u32, h as u32,
+                    ) {
+                        ((h - 13) / 16).clamp(4, 8) as usize
+                    } else {
+                        4usize
+                    };
+                    let page_rows = shown.min(max_rows);
                     let row_h = ((h - 13) / (page_rows.max(1) as i32)).clamp(12, 18);
                     let mut cy = 13;
                     for row in 0..page_rows {

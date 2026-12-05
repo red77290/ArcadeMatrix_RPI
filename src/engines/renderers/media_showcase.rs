@@ -172,6 +172,12 @@ pub fn compute_card_poster_dims(width: u32, height: u32) -> (u32, u32) {
     } else if width == height {
         let side = 32.min(width / 2).max(16);
         (side, side)
+    } else if crate::core::types::DisplayGeometry::is_landscape_4x3_family(width, height)
+        && height >= 64
+    {
+        let pw = ((width * 40) / 100).max(36);
+        let ph = ((height * 86) / 100).max(48);
+        (pw, ph)
     } else if width >= 128 && height >= 64 {
         (48, 64)
     } else {
@@ -3600,7 +3606,16 @@ impl MediaShowcaseRunner {
             &item.badge
         };
         let badge_w = (badge_txt.chars().count() as i32) * 4 + 3;
-        let top_y = if h >= 64 { 3 } else { 1 };
+        let is_4x3 =
+            crate::core::types::DisplayGeometry::is_landscape_4x3_family(w as u32, h as u32);
+        let s_4x3 = if is_4x3 { (h / 96).max(1) } else { 1 };
+        let top_y = if is_4x3 {
+            (h * 10) / 100
+        } else if h >= 64 {
+            3
+        } else {
+            1
+        };
         fill_round_rect(matrix, text_min_x, top_y, badge_w, 7, 1, item.badge_rgb);
         draw_tiny_text(
             matrix,
@@ -3624,7 +3639,53 @@ impl MediaShowcaseRunner {
             (255, 215, 0),
         );
 
-        if h >= 64 {
+        if is_4x3 && h >= 64 {
+            let title_y = (h * 28) / 100;
+            let sub_y = (h * 46) / 100;
+            let div_y = (h * 60) / 100;
+            let syn_y = (h * 72) / 100;
+            draw_scrolling_text(
+                matrix,
+                &item.title,
+                text_min_x,
+                w - 2,
+                title_y,
+                s_4x3,
+                (255, 255, 255),
+                phase_ms,
+                false,
+            );
+            draw_tiny_text(
+                matrix,
+                &item.subtitle,
+                text_min_x,
+                sub_y,
+                text_min_x,
+                w - 2,
+                (180, 200, 220),
+            );
+            draw_fast_hline(
+                matrix,
+                text_min_x,
+                div_y,
+                w - text_min_x - 2,
+                (
+                    item.badge_rgb.0 / 3,
+                    item.badge_rgb.1 / 3,
+                    item.badge_rgb.2 / 3,
+                ),
+            );
+            draw_single_pass_synopsis(
+                matrix,
+                bottom_text,
+                text_min_x,
+                w - 2,
+                syn_y,
+                (190, 225, 255),
+                phase_ms,
+                speed_px,
+            );
+        } else if h >= 64 {
             draw_scrolling_text(
                 matrix,
                 &item.title,

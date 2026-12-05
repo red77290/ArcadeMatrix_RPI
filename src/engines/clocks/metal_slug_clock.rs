@@ -693,6 +693,38 @@ impl MetalSlugClock {
             surface.fill_circle(w - 18, 4, 2, 240, 80, 20);
             Self::draw_arcade_digit(surface, w - 12, 2, b'1', hud_white, 1);
             Self::draw_arcade_digit(surface, w - 7, 2, b'0', hud_white, 1);
+        } else if crate::core::types::DisplayGeometry::is_landscape_4x3_family(w as u32, h as u32) {
+            // 4:3 CRT Neo-Geo HUD (e.g. 96x72, 128x96, 192x144, 256x192, 384x288)
+            let s = (h / 96).max(1);
+            let bar_h = 11 * s;
+            surface.fill_rect(0, 0, w, bar_h, 8, 8, 16);
+            surface.fill_rect(0, bar_h, w, 1, 40, 40, 70);
+
+            Self::draw_arcade_digit(surface, 4 * s, 2 * s, b'1', hud_red, s);
+            let score_str = format!("00{}{}", self.shown_hh, self.shown_mm);
+            let mut sx = 12 * s;
+            for b in score_str.bytes() {
+                if sx >= w / 2 - 4 {
+                    break;
+                }
+                Self::draw_arcade_digit(surface, sx, 2 * s, b, hud_white, s);
+                sx += 4 * s;
+            }
+
+            // Right HUD ammo box + bombs without colliding with centered time
+            let r_box = w - 34 * s;
+            surface.fill_rect(r_box, 2 * s, 7 * s, 7 * s, 220, 160, 20);
+            surface.draw_rect(r_box, 2 * s, 7 * s, 7 * s, 255, 240, 80);
+            surface.fill_circle(w - 18 * s, 5 * s, 2 * s, 240, 80, 20);
+            Self::draw_arcade_digit(surface, w - 12 * s, 2 * s, b'1', hud_white, s);
+            Self::draw_arcade_digit(surface, w - 7 * s, 2 * s, b'0', hud_white, s);
+
+            // Prominent centered Neo-Geo clock right below the HUD bar
+            let t_scale = (2 * s).max(2);
+            let time_w = 22 * t_scale;
+            let time_x = (w - time_w) / 2;
+            let time_y = bar_h + (5 * s).max(4);
+            Self::draw_arcade_time(surface, time_x, time_y, &time_str, hud_yellow, t_scale);
         } else {
             surface.fill_rect(0, 0, w, 12, 8, 8, 16);
             surface.fill_rect(0, 12, w, 1, 40, 40, 70);
@@ -764,6 +796,8 @@ impl MetalSlugClock {
         let w = surface.width() as i32;
         let h = surface.height() as i32;
         let is_portrait = h > w;
+        let is_4x3 =
+            crate::core::types::DisplayGeometry::is_landscape_4x3_family(w as u32, h as u32);
         let div = if !is_portrait && h < 48 { 2 } else { 1 };
         let ground_top = if is_portrait {
             if h < 192 {
@@ -782,6 +816,8 @@ impl MetalSlugClock {
             }
         } else if h < 48 {
             (w - 42).max(90) as f32
+        } else if is_4x3 {
+            (w - 50).max(56) as f32
         } else {
             (w - 71).max(96) as f32
         };
@@ -793,6 +829,8 @@ impl MetalSlugClock {
             }
         } else if h < 48 {
             28.0
+        } else if is_4x3 {
+            (w / 8).max(8) as f32
         } else {
             42.0
         };

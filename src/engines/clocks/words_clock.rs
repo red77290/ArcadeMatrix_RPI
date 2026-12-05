@@ -29,7 +29,11 @@ impl WordsClock {
     ) {
         let w = matrix.width() as i32;
         let h = matrix.height() as i32;
-        if w < 192 || h < 32 {
+        let is_4x3 =
+            crate::core::types::DisplayGeometry::is_landscape_4x3_family(w as u32, h as u32)
+                && w >= 96
+                && h >= 72;
+        if (w < 192 || h < 32) && !is_4x3 {
             super::wide_only_notice(matrix, font, scale);
             return;
         }
@@ -58,19 +62,33 @@ impl WordsClock {
                 h * 26 / 100,
                 (255, 255, 255),
                 w,
+                false,
             );
             let rule_w = w * 3 / 4;
             let rule_y = h / 2;
             for x in ((w - rule_w) / 2)..((w - rule_w) / 2 + rule_w) {
                 matrix.set_pixel(x, rule_y, ACCENT.0, ACCENT.1, ACCENT.2);
             }
-            centre(matrix, &date, font, 1.0, h * 77 / 100, ACCENT, w);
+            centre(matrix, &date, font, 1.0, h * 77 / 100, ACCENT, w, false);
             return;
         }
 
-        let s = scale.max(1) as f32;
+        let s = if is_4x3 {
+            (scale.max(1) * (h as u32 / 96).max(1)) as f32
+        } else {
+            scale.max(1) as f32
+        };
 
-        centre(matrix, &hour_words, font, s, h * 22 / 100, ACCENT, w);
+        centre(
+            matrix,
+            &hour_words,
+            font,
+            s,
+            h * 22 / 100,
+            ACCENT,
+            w,
+            is_4x3,
+        );
         centre(
             matrix,
             &minute_words,
@@ -79,6 +97,7 @@ impl WordsClock {
             h * 45 / 100,
             (255, 255, 255),
             w,
+            is_4x3,
         );
 
         let rule_w = w * 3 / 4;
@@ -87,30 +106,38 @@ impl WordsClock {
             matrix.set_pixel(x, rule_y, 255, 255, 255);
         }
 
-        centre(matrix, &date, font, s, h * 80 / 100, ACCENT, w);
+        centre(matrix, &date, font, s, h * 80 / 100, ACCENT, w, is_4x3);
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn centre(
     matrix: &mut dyn IDrawingSurface,
     text: &str,
     font: &ArcadeFont<'_>,
-    scale: f32,
+    mut scale: f32,
     centre_y: i32,
     color: (u8, u8, u8),
     panel_w: i32,
+    autofit: bool,
 ) {
     if text.is_empty() {
         return;
     }
-    let (_, tw, th) = font.get_pixel_map(text, scale);
+    let (_, mut tw, mut th) = font.get_pixel_map(text, scale);
+    while autofit && scale > 1.0 && tw > panel_w - 4 {
+        scale -= 1.0;
+        let (_, nw, nh) = font.get_pixel_map(text, scale);
+        tw = nw;
+        th = nh;
+    }
     BaseRenderer::draw_text_at(
         matrix,
         text,
         font,
         scale,
-        (panel_w - tw as i32) / 2,
-        centre_y - th as i32 / 2,
+        (panel_w - tw) / 2,
+        centre_y - th / 2,
         color,
         (0, 0, 0),
     );

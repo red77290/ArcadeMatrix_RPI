@@ -215,7 +215,16 @@ impl Engine for SpotifyEngine {
         };
 
         if self.show_album_art {
-            let target_size = if ctx.surface.height() >= 64 { 52 } else { 24 };
+            let sw = ctx.surface.width();
+            let sh = ctx.surface.height();
+            let target_size =
+                if crate::core::types::DisplayGeometry::is_landscape_4x3_family(sw, sh) {
+                    ((sh * 58) / 100).clamp(28, (sw * 44) / 100)
+                } else if sh >= 64 {
+                    52
+                } else {
+                    24
+                };
             self.target_art_size.store(target_size, Ordering::Relaxed);
             if let Ok(guard) = self.shared_cover.try_lock() {
                 self.cached_cover = guard.clone();
@@ -484,6 +493,11 @@ impl Engine for SpotifyEngine {
         let clip_max_x = w - right_reserved;
         let avail_w = (clip_max_x - clip_min_x).max(16);
 
+        let is_4x3 =
+            crate::core::types::DisplayGeometry::is_landscape_4x3_family(w as u32, h as u32);
+        let s_4x3 = if is_4x3 { (h / 96).max(1) } else { 1 };
+        let text_scale = s_4x3 as f32;
+
         // 3. Continuous Circular (Seamless Looping) Marquee
         let render_marquee = |matrix: &mut dyn IDrawingSurface,
                               text: &str,
@@ -491,13 +505,13 @@ impl Engine for SpotifyEngine {
                               y: i32,
                               color: (u8, u8, u8),
                               offset: i32| {
-            let (_, text_w, _) = font.get_pixel_map(text, 1.0);
+            let (_, text_w, _) = font.get_pixel_map(text, text_scale);
             if text_w <= avail_w {
                 BaseRenderer::draw_text_clipped(
                     matrix,
                     text,
                     font,
-                    1.0,
+                    text_scale,
                     clip_min_x,
                     y,
                     clip_min_x,
@@ -506,17 +520,16 @@ impl Engine for SpotifyEngine {
                     (0, 0, 0),
                 );
             } else {
-                let gap = 20; // 20px seamless spacing between loop repetitions
+                let gap = 20 * s_4x3;
                 let total_w = text_w + gap;
                 let dx = offset.rem_euclid(total_w);
 
-                // Draw primary text instance
                 let draw_x1 = clip_min_x - dx;
                 BaseRenderer::draw_text_clipped(
                     matrix,
                     text,
                     font,
-                    1.0,
+                    text_scale,
                     draw_x1,
                     y,
                     clip_min_x,
@@ -525,14 +538,13 @@ impl Engine for SpotifyEngine {
                     (0, 0, 0),
                 );
 
-                // Draw trailing secondary instance for circular looping
                 let draw_x2 = draw_x1 + total_w;
                 if draw_x2 < clip_max_x {
                     BaseRenderer::draw_text_clipped(
                         matrix,
                         text,
                         font,
-                        1.0,
+                        text_scale,
                         draw_x2,
                         y,
                         clip_min_x,
@@ -544,8 +556,20 @@ impl Engine for SpotifyEngine {
             }
         };
 
-        let y_title = if h >= 64 { 8 } else { 3 };
-        let y_artist = if h >= 64 { 22 } else { 13 };
+        let y_title = if is_4x3 {
+            (h * 18) / 100
+        } else if h >= 64 {
+            8
+        } else {
+            3
+        };
+        let y_artist = if is_4x3 {
+            (h * 38) / 100
+        } else if h >= 64 {
+            22
+        } else {
+            13
+        };
 
         // Draw Title
         render_marquee(
@@ -575,9 +599,26 @@ impl Engine for SpotifyEngine {
             self.marquee_offset / 2,
         );
 
+        if is_4x3 && !status.album.is_empty() && !status.artist.is_empty() {
+            render_marquee(
+                ctx.surface,
+                &status.album,
+                &font,
+                (h * 56) / 100,
+                (150, 165, 180),
+                self.marquee_offset / 3,
+            );
+        }
+
         // 4. Draw Beat Visualizer on the right with dynamic colors
         if self.show_visualizer && status.is_playing {
-            let eq_base_y = if h >= 64 { 44 } else { 21 };
+            let eq_base_y = if is_4x3 {
+                (h * 84) / 100
+            } else if h >= 64 {
+                44
+            } else {
+                21
+            };
 
             if is_compact_screen && has_art {
                 // 3 compact bars (2px wide each, 1px gap)
@@ -605,29 +646,29 @@ impl Engine for SpotifyEngine {
                     }
                 }
             } else {
-                // 4 wide bars (2px wide + 1px spacing)
-                let eq_x = w - 13;
+                // 4 wide bars (scaled by s_4x3 on 4:3 multiples)
+                let eq_x = w - 13 * s_4x3;
                 let bar_heights = [
-                    ((self.anim_frame.wrapping_mul(4)) % 8 + 2) as i32,
-                    ((self.anim_frame.wrapping_mul(6)) % 11 + 3) as i32,
-                    ((self.anim_frame.wrapping_mul(3)) % 9 + 2) as i32,
-                    ((self.anim_frame.wrapping_mul(5)) % 7 + 2) as i32,
+                    ((self.anim_frame.wrapping_mul(4)) % 8 + 2) as i32 * s_4x3,
+                    ((self.anim_frame.wrapping_mul(6)) % 11 + 3) as i32 * s_4x3,
+                    ((self.anim_frame.wrapping_mul(3)) % 9 + 2) as i32 * s_4x3,
+                    ((self.anim_frame.wrapping_mul(5)) % 7 + 2) as i32 * s_4x3,
                 ];
 
                 for (i, &bh) in bar_heights.iter().enumerate() {
-                    let bx = eq_x + (i as i32 * 3);
+                    let bx = eq_x + (i as i32 * 3 * s_4x3);
                     for by in 0..bh {
                         let py = eq_base_y - by;
                         if py >= 0 {
-                            let color = if by > 7 {
+                            let color = if by > 7 * s_4x3 {
                                 (255, 60, 60)
-                            } else if by > 4 {
+                            } else if by > 4 * s_4x3 {
                                 (255, 220, 0)
                             } else {
                                 (30, 215, 96)
                             };
-                            ctx.surface.set_pixel(bx, py, color.0, color.1, color.2);
-                            ctx.surface.set_pixel(bx + 1, py, color.0, color.1, color.2);
+                            ctx.surface
+                                .fill_rect(bx, py, 2 * s_4x3, 1, color.0, color.1, color.2);
                         }
                     }
                 }
@@ -635,12 +676,12 @@ impl Engine for SpotifyEngine {
         } else if self.show_volume && status.volume_percent > 0 {
             // 5. Draw Volume (Top-Right, right-aligned)
             let vol_str = format!("{}%", status.volume_percent);
-            let v_x = w - (vol_str.len() as i32 * 6) - 1;
+            let v_x = w - (vol_str.len() as i32 * 6 * s_4x3) - 1;
             BaseRenderer::draw_text_at(
                 ctx.surface,
                 &vol_str,
                 &font,
-                1.0,
+                text_scale,
                 v_x,
                 y_title,
                 (180, 180, 180),
@@ -648,20 +689,20 @@ impl Engine for SpotifyEngine {
             );
         }
 
-        // 6. Draw Progress Bar (Bottom 2 pixels)
+        // 6. Draw Progress Bar (Bottom 2 * s_4x3 pixels)
         if self.show_progress && status.duration_ms > 0 {
             let progress = (status.progress_ms as f32 / status.duration_ms as f32).clamp(0.0, 1.0);
             let bar_w = ((w - 2) as f32 * progress) as i32;
-
-            // Background line
-            for x in 1..w - 1 {
-                ctx.surface.set_pixel(x, h - 2, 30, 35, 30);
-                ctx.surface.set_pixel(x, h - 1, 18, 22, 18);
-            }
-            // Active progress fill (Spotify Green)
-            for x in 1..1 + bar_w {
-                ctx.surface.set_pixel(x, h - 2, 30, 215, 96);
-                ctx.surface.set_pixel(x, h - 1, 20, 160, 70);
+            let p_h = 2 * s_4x3;
+            ctx.surface
+                .fill_rect(1, h - p_h, w - 2, p_h / 2, 30, 35, 30);
+            ctx.surface
+                .fill_rect(1, h - p_h / 2, w - 2, p_h / 2, 18, 22, 18);
+            if bar_w > 0 {
+                ctx.surface
+                    .fill_rect(1, h - p_h, bar_w, p_h / 2, 30, 215, 96);
+                ctx.surface
+                    .fill_rect(1, h - p_h / 2, bar_w, p_h / 2, 20, 160, 70);
             }
         }
     }

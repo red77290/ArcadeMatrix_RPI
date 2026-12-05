@@ -144,13 +144,7 @@ impl SysInfoEngine {
         }
     }
 
-    fn draw_bitmap_char(
-        matrix: &mut dyn IDrawingSurface,
-        c: char,
-        x: i32,
-        y: i32,
-        color: (u8, u8, u8),
-    ) -> i32 {
+    fn bitmap_char_cols(c: char) -> [u8; 5] {
         let font_data: [(char, [u8; 5]); 36] = [
             ('0', [0x7C, 0x82, 0x82, 0x82, 0x7C]),
             ('1', [0x00, 0x42, 0xFE, 0x02, 0x00]),
@@ -190,12 +184,21 @@ impl SysInfoEngine {
             ('O', [0x7C, 0x82, 0x82, 0x82, 0x7C]),
         ];
 
-        let cols = font_data
+        font_data
             .iter()
             .find(|(ch, _)| *ch == c)
             .map(|(_, arr)| *arr)
-            .unwrap_or([0x00, 0x00, 0x00, 0x00, 0x00]);
+            .unwrap_or([0x00, 0x00, 0x00, 0x00, 0x00])
+    }
 
+    fn draw_bitmap_char(
+        matrix: &mut dyn IDrawingSurface,
+        c: char,
+        x: i32,
+        y: i32,
+        color: (u8, u8, u8),
+    ) -> i32 {
+        let cols = Self::bitmap_char_cols(c);
         for (col_idx, col_byte) in cols.iter().enumerate() {
             for row_idx in 0..8 {
                 if (col_byte & (1 << (7 - row_idx))) != 0 {
@@ -221,6 +224,40 @@ impl SysInfoEngine {
     ) {
         for c in text.chars() {
             x += Self::draw_bitmap_char(matrix, c, x, y, color);
+        }
+    }
+
+    fn draw_bitmap_string_scaled(
+        matrix: &mut dyn IDrawingSurface,
+        text: &str,
+        mut x: i32,
+        y: i32,
+        scale: i32,
+        color: (u8, u8, u8),
+    ) {
+        let s = scale.max(1);
+        if s == 1 {
+            Self::draw_bitmap_string(matrix, text, x, y, color);
+            return;
+        }
+        for c in text.chars() {
+            let cols = Self::bitmap_char_cols(c);
+            for (col_idx, col_byte) in cols.iter().enumerate() {
+                for row_idx in 0..8 {
+                    if (col_byte & (1 << (7 - row_idx))) != 0 {
+                        matrix.fill_rect(
+                            x + col_idx as i32 * s,
+                            y + row_idx as i32 * s,
+                            s,
+                            s,
+                            color.0,
+                            color.1,
+                            color.2,
+                        );
+                    }
+                }
+            }
+            x += 6 * s;
         }
     }
 }
@@ -376,6 +413,243 @@ impl Engine for SysInfoEngine {
                 Self::draw_bitmap_string(matrix, "UPT", 2 + self.offset_x, y4, tate_label_col);
                 let ux = w - (up_str.len() as i32 * 6 + 2) + self.offset_x;
                 Self::draw_bitmap_string(matrix, &up_str, ux, y4, (0, 190, 255));
+            }
+            return;
+        }
+
+        let is_4x3 =
+            crate::core::types::DisplayGeometry::is_landscape_4x3_family(w as u32, h as u32);
+        if is_4x3 {
+            let s = (h / 96).max(1);
+            let pad_x = (4 * s).max(3);
+            match self.theme {
+                1 => {
+                    // Cyberpunk Neon 4:3 HUD: full-frame corner brackets, horizontal split & twin meters
+                    let cyan = (0, 240, 255);
+                    let purple = (200, 50, 255);
+                    let brk_x = 8 * s;
+                    let brk_y = 6 * s;
+                    for t in 0..s {
+                        matrix.fill_rect(0, t, brk_x, 1, cyan.0, cyan.1, cyan.2);
+                        matrix.fill_rect(w - brk_x, t, brk_x, 1, cyan.0, cyan.1, cyan.2);
+                        matrix.fill_rect(0, h - 1 - t, brk_x, 1, purple.0, purple.1, purple.2);
+                        matrix.fill_rect(
+                            w - brk_x,
+                            h - 1 - t,
+                            brk_x,
+                            1,
+                            purple.0,
+                            purple.1,
+                            purple.2,
+                        );
+                        matrix.fill_rect(t, 0, 1, brk_y, cyan.0, cyan.1, cyan.2);
+                        matrix.fill_rect(w - 1 - t, 0, 1, brk_y, cyan.0, cyan.1, cyan.2);
+                        matrix.fill_rect(t, h - brk_y, 1, brk_y, purple.0, purple.1, purple.2);
+                        matrix.fill_rect(
+                            w - 1 - t,
+                            h - brk_y,
+                            1,
+                            brk_y,
+                            purple.0,
+                            purple.1,
+                            purple.2,
+                        );
+                    }
+                    let meter_zone = 10 * s;
+                    let content_w = (w - meter_zone - pad_x).max(32);
+                    let mid_y = h / 2 + self.offset_y;
+                    matrix.fill_rect(pad_x, mid_y, content_w - pad_x, s, 35, 45, 70);
+
+                    let x1 = pad_x + self.offset_x;
+                    let x2 = pad_x + content_w / 2 + self.offset_x;
+                    let y_top = h / 4 - 9 * s + self.offset_y;
+                    let y_bot = (3 * h) / 4 - 9 * s + self.offset_y;
+                    let bar_w = (content_w / 2 - 8 * s).max(12);
+                    let bar_h = (4 * s).max(3);
+
+                    let cpu_txt = format!("CPU {:2.0}%", cpu);
+                    Self::draw_bitmap_string_scaled(matrix, &cpu_txt, x1, y_top, s, cyan);
+                    Self::draw_gauge_bar(matrix, x1, y_top + 10 * s, bar_w, bar_h, cpu, cpu_col);
+
+                    let ram_txt = format!("RAM {:2.0}%", ram);
+                    Self::draw_bitmap_string_scaled(matrix, &ram_txt, x1, y_bot, s, purple);
+                    Self::draw_gauge_bar(matrix, x1, y_bot + 10 * s, bar_w, bar_h, ram, ram_col);
+
+                    let tmp_txt = format!("TMP {}", t_str);
+                    Self::draw_bitmap_string_scaled(matrix, &tmp_txt, x2, y_top, s, (255, 140, 0));
+                    let temp_pct = ((temp - 20.0) * (100.0 / 60.0)).clamp(0.0, 100.0);
+                    Self::draw_gauge_bar(
+                        matrix,
+                        x2,
+                        y_top + 10 * s,
+                        bar_w,
+                        bar_h,
+                        temp_pct,
+                        temp_col,
+                    );
+
+                    Self::draw_bitmap_string_scaled(matrix, "UPT", x2, y_bot, s, cyan);
+                    Self::draw_bitmap_string_scaled(
+                        matrix,
+                        &format!("{:02}:{:02}", hrs, mins),
+                        x2,
+                        y_bot + 10 * s,
+                        s,
+                        (0, 220, 200),
+                    );
+
+                    // Twin vertical CPU & RAM level meters on right
+                    let vbar_h = (h - 10 * s).max(8);
+                    let cpu_fh = ((cpu / 100.0) * vbar_h as f32) as i32;
+                    let ram_fh = ((ram / 100.0) * vbar_h as f32) as i32;
+                    if cpu_fh > 0 {
+                        matrix.fill_rect(
+                            w - 8 * s,
+                            h - 5 * s - cpu_fh,
+                            2 * s,
+                            cpu_fh,
+                            cpu_col.0,
+                            cpu_col.1,
+                            cpu_col.2,
+                        );
+                    }
+                    if ram_fh > 0 {
+                        matrix.fill_rect(
+                            w - 4 * s,
+                            h - 5 * s - ram_fh,
+                            2 * s,
+                            ram_fh,
+                            ram_col.0,
+                            ram_col.1,
+                            ram_col.2,
+                        );
+                    }
+                }
+                2 => {
+                    // Compact Grid 4:3: 2x2 centered quadrants with scaled labels & values
+                    let mid_x = w / 2;
+                    let mid_y = h / 2;
+                    matrix.fill_rect(mid_x, 2 * s, s, h - 4 * s, 40, 45, 60);
+                    matrix.fill_rect(2 * s, mid_y, w - 4 * s, s, 40, 45, 60);
+
+                    let q_top_lbl = h / 4 - 10 * s + self.offset_y;
+                    let q_top_val = h / 4 + 2 * s + self.offset_y;
+                    let q_bot_lbl = (3 * h) / 4 - 10 * s + self.offset_y;
+                    let q_bot_val = (3 * h) / 4 + 2 * s + self.offset_y;
+                    let lx = pad_x + self.offset_x;
+                    let rx = mid_x + pad_x + self.offset_x;
+
+                    Self::draw_bitmap_string_scaled(matrix, "CPU", lx, q_top_lbl, s, label_col);
+                    Self::draw_bitmap_string_scaled(
+                        matrix,
+                        &format!("{:.0}%", cpu),
+                        lx,
+                        q_top_val,
+                        s,
+                        cpu_col,
+                    );
+
+                    Self::draw_bitmap_string_scaled(matrix, "RAM", rx, q_top_lbl, s, label_col);
+                    Self::draw_bitmap_string_scaled(
+                        matrix,
+                        &format!("{:.0}%", ram),
+                        rx,
+                        q_top_val,
+                        s,
+                        ram_col,
+                    );
+
+                    Self::draw_bitmap_string_scaled(matrix, "TMP", lx, q_bot_lbl, s, label_col);
+                    Self::draw_bitmap_string_scaled(matrix, &t_str, lx, q_bot_val, s, temp_col);
+
+                    Self::draw_bitmap_string_scaled(matrix, "UPT", rx, q_bot_lbl, s, label_col);
+                    Self::draw_bitmap_string_scaled(
+                        matrix,
+                        &up_str,
+                        rx,
+                        q_bot_val,
+                        s,
+                        (0, 190, 255),
+                    );
+                }
+                _ => {
+                    // Theme 0 (Default HUD Gauges) 4:3: 4 full-width stacked telemetry bands
+                    let step_y = h / 4;
+                    let bar_h = (step_y / 4).clamp(4, 12);
+                    let text_h = 8 * s;
+                    let block_h = text_h + 2 * s + bar_h;
+                    let top_pad = ((step_y - block_h) / 2).max(1);
+                    let bar_w = (w - 2 * pad_x).max(16);
+                    let lx = pad_x + self.offset_x;
+
+                    if self.show_cpu {
+                        let ry = top_pad + self.offset_y;
+                        let val_s = format!("{:2.0}%", cpu);
+                        let vx = w - pad_x - val_s.len() as i32 * 6 * s + self.offset_x;
+                        Self::draw_bitmap_string_scaled(matrix, "CPU", lx, ry, s, label_col);
+                        Self::draw_bitmap_string_scaled(matrix, &val_s, vx, ry, s, cpu_col);
+                        Self::draw_gauge_bar(
+                            matrix,
+                            lx,
+                            ry + text_h + 2 * s,
+                            bar_w,
+                            bar_h,
+                            cpu,
+                            cpu_col,
+                        );
+                    }
+
+                    if self.show_ram {
+                        let ry = step_y + top_pad + self.offset_y;
+                        let val_s = format!("{:2.0}%", ram);
+                        let vx = w - pad_x - val_s.len() as i32 * 6 * s + self.offset_x;
+                        Self::draw_bitmap_string_scaled(matrix, "RAM", lx, ry, s, label_col);
+                        Self::draw_bitmap_string_scaled(matrix, &val_s, vx, ry, s, ram_col);
+                        Self::draw_gauge_bar(
+                            matrix,
+                            lx,
+                            ry + text_h + 2 * s,
+                            bar_w,
+                            bar_h,
+                            ram,
+                            ram_col,
+                        );
+                    }
+
+                    if self.show_temp {
+                        let ry = step_y * 2 + top_pad + self.offset_y;
+                        let vx = w - pad_x - t_str.len() as i32 * 6 * s + self.offset_x;
+                        let temp_pct = ((temp - 20.0) * (100.0 / 60.0)).clamp(0.0, 100.0);
+                        Self::draw_bitmap_string_scaled(matrix, "TMP", lx, ry, s, label_col);
+                        Self::draw_bitmap_string_scaled(matrix, &t_str, vx, ry, s, temp_col);
+                        Self::draw_gauge_bar(
+                            matrix,
+                            lx,
+                            ry + text_h + 2 * s,
+                            bar_w,
+                            bar_h,
+                            temp_pct,
+                            temp_col,
+                        );
+                    }
+
+                    if self.show_uptime {
+                        let ry = step_y * 3 + top_pad + self.offset_y;
+                        let vx = w - pad_x - up_str.len() as i32 * 6 * s + self.offset_x;
+                        let up_pct = (((uptime % 3600) as f32 / 3600.0) * 100.0).clamp(8.0, 100.0);
+                        Self::draw_bitmap_string_scaled(matrix, "UPT", lx, ry, s, label_col);
+                        Self::draw_bitmap_string_scaled(matrix, &up_str, vx, ry, s, (0, 190, 255));
+                        Self::draw_gauge_bar(
+                            matrix,
+                            lx,
+                            ry + text_h + 2 * s,
+                            bar_w,
+                            bar_h,
+                            up_pct,
+                            (0, 165, 230),
+                        );
+                    }
+                }
             }
             return;
         }

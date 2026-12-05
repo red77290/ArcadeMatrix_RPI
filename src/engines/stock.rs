@@ -986,6 +986,124 @@ impl StockEngine {
         let m_h = matrix.height() as i32;
         let tf_label = self.chart_timeframe.label();
 
+        if crate::core::types::DisplayGeometry::is_landscape_4x3_family(m_w as u32, m_h as u32) {
+            let s = (m_h / 96).max(1);
+            let pad = (4 * s).max(3);
+            let div_y = (m_h * 45) / 100;
+            let icon_sz = if m_h >= 72 { 16 * s } else { 12 };
+            draw_stock_icon(matrix, symbol, pad, pad, icon_sz, cached_img);
+
+            let badge_text = if success && price > 0.0 {
+                format!("{} {}", if change >= 0.0 { "^" } else { "v" }, pct_str)
+            } else {
+                pct_str.to_string()
+            };
+            let badge_w = (badge_text.len() as i32 * 6 + 6) * s;
+            let badge_h = 10 * s;
+            let badge_x = (m_w - pad - badge_w).max(pad + icon_sz + 8);
+            let (pill_bg, pill_border) = if !success || price <= 0.0 {
+                ((28, 28, 28), (70, 70, 70))
+            } else if change >= 0.0 {
+                ((0, 38, 14), (0, 130, 50))
+            } else {
+                ((42, 10, 10), (150, 40, 40))
+            };
+            fill_round_rect(matrix, badge_x, pad, badge_w, badge_h, 2 * s, pill_bg);
+            draw_round_rect(matrix, badge_x, pad, badge_w, badge_h, 2 * s, pill_border);
+            draw_glcd_text_scaled(
+                matrix,
+                &badge_text,
+                badge_x + 3 * s,
+                pad + 2 * s,
+                s,
+                badge_color,
+            );
+
+            let x_sym = pad + icon_sz + 4 * s;
+            draw_scrolling_text(
+                matrix,
+                symbol,
+                x_sym,
+                (badge_x - 3 * s).max(x_sym + 12),
+                pad + s,
+                s,
+                (255, 255, 255),
+                elapsed_ms,
+                false,
+            );
+
+            let tf_w = tf_label.len() as i32 * 6 * s;
+            let price_max_x = (m_w - pad - tf_w - 4 * s).max(pad + 24);
+            let price_y = if m_h >= 72 {
+                pad + icon_sz + 4 * s
+            } else {
+                div_y - 9
+            };
+            let big_scale = 2 * s;
+            if m_h >= 84 && price_str.len() as i32 * 6 * big_scale <= (price_max_x - pad) {
+                draw_glcd_text_scaled(
+                    matrix,
+                    price_str,
+                    pad,
+                    (div_y - 15 * s).max(pad + icon_sz + 2 * s),
+                    big_scale,
+                    (0, 220, 255),
+                );
+            } else {
+                draw_scrolling_text(
+                    matrix,
+                    price_str,
+                    pad,
+                    price_max_x,
+                    price_y,
+                    s,
+                    (0, 220, 255),
+                    elapsed_ms,
+                    false,
+                );
+            }
+            draw_glcd_text_scaled(
+                matrix,
+                tf_label,
+                m_w - pad - tf_w,
+                (div_y - 9 * s).max(price_y),
+                s,
+                (140, 140, 140),
+            );
+
+            draw_fast_hline(matrix, pad, div_y, (m_w - 2 * pad).max(4), (50, 50, 60));
+
+            let spark_x = pad;
+            let spark_y = div_y + 3 * s;
+            let spark_w = (m_w - 2 * pad).max(8) as u32;
+            let spark_h = (m_h - spark_y - pad).max(8) as u32;
+            if let Some(hist) = history_opt {
+                if hist.points.len() > 1 {
+                    let is_up =
+                        hist.points.last().unwrap_or(&0.0) >= hist.points.first().unwrap_or(&0.0);
+                    let line_color = if is_up { (0, 255, 120) } else { (255, 60, 60) };
+                    let fill_color = if is_up {
+                        Some((0, 35, 12))
+                    } else {
+                        Some((40, 12, 12))
+                    };
+                    draw_sparkline(
+                        matrix, hist, spark_x, spark_y, spark_w, spark_h, line_color, fill_color,
+                    );
+                    return;
+                }
+            }
+            draw_glcd_text_scaled(
+                matrix,
+                crate::core::i18n::t(lang, "loading_chart"),
+                spark_x + 2 * s,
+                spark_y + (spark_h as i32 / 2) - 4 * s,
+                s,
+                (120, 120, 120),
+            );
+            return;
+        }
+
         draw_stock_icon(matrix, symbol, 4, 4, 16, cached_img);
 
         let div_x = if m_w >= 320 {
@@ -1955,5 +2073,51 @@ mod tests {
             badge_lit > 40,
             "expected right pill badge lit on 192x32 quote"
         );
+
+        for &(w43, h43) in &[(128u32, 96u32), (256, 192)] {
+            let mut s43 = MockSurface::new(w43, h43);
+            engine.render_unified_wide(
+                &mut s43,
+                "AAPL",
+                "$229.40",
+                "+1.85%",
+                (0, 255, 120),
+                true,
+                229.40,
+                1.85,
+                None,
+                Some(&hist),
+                0,
+                "en",
+            );
+            let mut top_lit = 0usize;
+            let mut bot_left_lit = 0usize;
+            let mut bot_right_lit = 0usize;
+            let split_y = (h43 * 45) / 100;
+            for y in 0..split_y {
+                for x in 0..w43 {
+                    let p = s43.canvas.get_pixel(x, y);
+                    if p[0] > 0 || p[1] > 0 || p[2] > 0 {
+                        top_lit += 1;
+                    }
+                }
+            }
+            for y in (split_y + 4)..h43 {
+                for x in 0..(w43 / 2) {
+                    let p = s43.canvas.get_pixel(x, y);
+                    if p[0] > 0 || p[1] > 0 || p[2] > 0 {
+                        bot_left_lit += 1;
+                    }
+                }
+                for x in (w43 / 2)..w43 {
+                    let p = s43.canvas.get_pixel(x, y);
+                    if p[0] > 0 || p[1] > 0 || p[2] > 0 {
+                        bot_right_lit += 1;
+                    }
+                }
+            }
+            assert!(top_lit > 80);
+            assert!(bot_left_lit > 50 && bot_right_lit > 50);
+        }
     }
 }

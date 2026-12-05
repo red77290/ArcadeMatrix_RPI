@@ -660,6 +660,15 @@ impl DisplayGeometry {
             LayoutClass::Landscape
         }
     }
+
+    /// True for CRT `4:3`-family landscape aspect ratios (`1.0 < width / height < 2.0`,
+    /// e.g. `64x48`, `96x72`, `128x96`, `192x144`, `256x192`, `384x288`, `512x384`).
+    /// Strictly `false` for all `1:1` squares, TATE portrait panels, and `>= 2:1` widescreens
+    /// (`64x32`, `128x64`, `128x32`, `192x64`, `256x64`, `192x32`, `256x32`, `384x64`).
+    #[inline]
+    pub const fn is_landscape_4x3_family(width: u32, height: u32) -> bool {
+        width > height && height.saturating_mul(2) > width
+    }
 }
 
 /// Edge-triggering state tracker for producers

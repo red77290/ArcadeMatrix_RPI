@@ -94,3 +94,25 @@ fn now_page_drops_wind_direction_when_too_wide() {
     let (lx0, _, lx1, _) = bbox(&img, LABEL).unwrap();
     assert!(lx0 == 32 && lx1 < wx0);
 }
+
+#[test]
+fn weather_4x3_crt_multiples_vertical_distribution() {
+    for &(w, h) in &[
+        (96u32, 72u32),
+        (128, 96),
+        (192, 144),
+        (256, 192),
+        (384, 288),
+    ] {
+        let img = render(&day("14°C", "24°C", "Pt cloudy", "Partly cloudy"), w, h);
+        // Header label in top third, temperatures in middle third, condition description in bottom third
+        let (_, lab_y0, _, lab_y1) = bbox(&img, LABEL).unwrap();
+        assert!(lab_y0 < h / 4 && lab_y1 < h / 3);
+        let (_, low_y0, _, _) = bbox(&img, LOW).unwrap();
+        let (_, high_y0, _, high_y1) = bbox(&img, HIGH).unwrap();
+        assert!(low_y0 >= h / 4 && high_y1 <= (3 * h) / 4);
+        assert!(low_y0 < high_y0);
+        let (_, desc_y0, _, desc_y1) = bbox(&img, DESC).unwrap();
+        assert!(desc_y0 >= (2 * h) / 3 && desc_y1 < h);
+    }
+}

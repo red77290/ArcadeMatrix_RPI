@@ -54,7 +54,98 @@ pub fn draw_weather_page(
         color_high
     };
 
-    if mw >= 256 && mh >= 64 {
+    if crate::core::types::DisplayGeometry::is_landscape_4x3_family(mw, mh) {
+        // --- 4:3 CRT Aspect Ratio (e.g. 64x48, 96x72, 128x96, 192x144, 256x192, 384x288) ---
+        let s = (mh as i32 / 96).max(1);
+        let margin = (6 * s).min((mw as i32 / 14).max(3));
+        let left_edge = base_x as i32 + margin + offset_x;
+        let right_edge = base_x as i32 + mw as i32 - margin + offset_x;
+        let full_w = (right_edge - left_edge).max(16);
+
+        // 1. Top Centered Day / NOW Header
+        let hdr_scale = if mh >= 80 { 2 * s } else { s };
+        let hdr_raw = if slide.label_long.is_empty() {
+            slide.label.as_str()
+        } else {
+            slide.label_long.as_str()
+        };
+        let (hdr_text, hdr_sz) = if glcd_w(hdr_raw, hdr_scale) <= full_w {
+            (hdr_raw, hdr_scale)
+        } else if hdr_scale > s && glcd_w(hdr_raw, s) <= full_w {
+            (hdr_raw, s)
+        } else if glcd_w(&slide.label, hdr_scale) <= full_w {
+            (slide.label.as_str(), hdr_scale)
+        } else {
+            (slide.label.as_str(), s)
+        };
+        let hdr_y = ((mh as i32 * 8) / 100).max(2) + offset_y;
+
+        // 2. Middle Hero Band: Weather Icon on left + Stacked Temperatures on right
+        let icon_scale = if mw >= 112 && mh >= 80 { 2 * s } else { s };
+        let icon_px = 24 * icon_scale;
+        let mid_cy = (mh as i32 * 50) / 100 + offset_y;
+        let icon_x = left_edge;
+        let icon_y = mid_cy - icon_px / 2;
+        draw_icon_scaled(img, &slide.icon, icon_x, icon_y, icon_scale);
+
+        let temp_min_x = icon_x + icon_px + (4 * s).max(3);
+        let avail_temp_w = (right_edge - temp_min_x).max(12);
+        let row1 = slide.temp_min.as_str();
+        let pref_t_scale = if mh >= 80 { 2 * s } else { s };
+        let row2_big = now_row2(slide, right_edge, temp_min_x, pref_t_scale);
+        let t_scale = if glcd_w(row1, pref_t_scale) <= avail_temp_w
+            && (slide.is_now || glcd_w(&row2_big, pref_t_scale) <= avail_temp_w)
+        {
+            pref_t_scale
+        } else {
+            s
+        };
+        let row2 = now_row2(slide, right_edge, temp_min_x, t_scale);
+        let glyph_h = 7 * t_scale;
+        let row_gap = (6 * s).max(4);
+        let t_top_y = mid_cy - glyph_h - row_gap / 2;
+        let t_bot_y = mid_cy + row_gap / 2;
+
+        let mut canvas = SlideCanvas::new(img, base_x as i32, mw as i32);
+        let hdr_x = base_x as i32 + ((mw as i32 - glcd_w(hdr_text, hdr_sz)) / 2).max(1) + offset_x;
+        canvas.text(hdr_text, hdr_x, hdr_y, hdr_sz, color_label);
+
+        canvas.text(
+            row1,
+            (right_edge - glcd_w(row1, t_scale)).max(temp_min_x),
+            t_top_y,
+            t_scale,
+            color_morning,
+        );
+        canvas.text(
+            &row2,
+            (right_edge - glcd_w(&row2, t_scale)).max(temp_min_x),
+            t_bot_y,
+            t_scale,
+            color_afternoon,
+        );
+
+        // 3. Bottom Centered Condition Footer
+        let cond_raw = if slide.condition_long.is_empty() {
+            slide.condition.as_str()
+        } else {
+            slide.condition_long.as_str()
+        };
+        if !cond_raw.is_empty() {
+            let cond_pref = if mh >= 160 { 2 * s / 2 + 1 } else { s };
+            let (cond_txt, cond_sz) = if glcd_w(cond_raw, cond_pref) <= full_w {
+                (cond_raw, cond_pref)
+            } else if glcd_w(cond_raw, s) <= full_w {
+                (cond_raw, s)
+            } else {
+                (slide.condition.as_str(), s)
+            };
+            let cond_y = ((mh as i32 * 83) / 100).min(mh as i32 - 8 * cond_sz - 1) + offset_y;
+            let cond_x =
+                base_x as i32 + ((mw as i32 - glcd_w(cond_txt, cond_sz)) / 2).max(1) + offset_x;
+            canvas.text(cond_txt, cond_x, cond_y, cond_sz, color_desc);
+        }
+    } else if mw >= 256 && mh >= 64 {
         // --- 256x64: three columns, as the ESP32 `drawForecast` ---
         let margin = 8;
         let icon_x = base_x as i32 + margin + offset_x;

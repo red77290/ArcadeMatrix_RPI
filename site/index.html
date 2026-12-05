@@ -1531,7 +1531,7 @@
         <div class="kpi-card">
           <div class="kpi-label" data-i18n="kpi_adoption">Latest Release Adoption</div>
           <div class="kpi-value" id="kpi-adoption-val">—</div>
-          <div class="kpi-sub" id="kpi-latest-ver">Latest: v4.4.0</div>
+          <div class="kpi-sub" id="kpi-latest-ver">Latest: v4.4.1</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label" data-i18n="kpi_arch">64-bit (aarch64) OS Share</div>
@@ -1875,8 +1875,54 @@
 
     const FALLBACK_POSTS = {
       project: "rpi",
-      latest_version: "v4.4.0",
+      latest_version: "v4.4.1",
       posts: [
+        {
+          version: "v4.4.1",
+          date: "2026-12-05",
+          tags: ["NEW", "FIX"],
+          media: "changelog/media/rpi-agenda-celebration.svg",
+          release_url: "https://github.com/red77290/ArcadeMatrix_RPI/releases/tag/v4.4.1",
+          title: {
+            en: "Proportional 4:3 CRT Aspect-Ratio Layouts (128x96 & Multiples) Across All Engines",
+            fr: "Layouts Proportionnels Ratio CRT 4:3 (128x96 & Multiples) sur Tous les Moteurs",
+            es: "Diseños Proporcionales Ratio CRT 4:3 (128x96 y Múltiplos) en Todos los Motores"
+          },
+          summary: {
+            en: "Adapts every engine and animated clock to 4:3 landscape LED setups (128x96, 192x144, 256x192, 384x288, 512x384) with full vertical balance, head-safe Fighter grounding, and zero impact on 128x32 and 256x64.",
+            fr: "Adapte chaque moteur et horloge animée aux matrices LED paysage 4:3 (128x96, 192x144, 256x192, 384x288, 512x384) avec occupation verticale équilibrée, ancrage Fighter anti-coupe de tête et zéro impact sur 128x32 et 256x64.",
+            es: "Adapta cada motor y reloj animado a matrices LED horizontales 4:3 (128x96, 192x144, 256x192, 384x288, 512x384) con equilibrio vertical completo, suelo Fighter sin recortar cabezas y cero impacto en 128x32 y 256x64."
+          },
+          before_after: {
+            before: {
+              en: "4:3 stacked setups such as 128x96 (2x3 64x32 panels) fell back to 128x32 or 256x64 widescreen assumptions, leaving bottom bands empty in Weather/SysInfo, locking wide clocks, or floating Fighter sprites mid-screen.",
+              fr: "Les montages 4:3 comme 128x96 (2x3 dalles 64x32) héritaient des hypothèses 128x32 ou 256x64, laissant le bas vide sur Météo/SysInfo, verrouillant certaines horloges larges ou faisant flotter les combattants à mi-écran.",
+              es: "Los montajes 4:3 como 128x96 (2x3 paneles 64x32) heredaban diseños 128x32 o 256x64, dejando franjas vacías en Clima/SysInfo, bloqueando relojes anchos o haciendo flotar los luchadores a media pantalla."
+            },
+            after: {
+              en: "Dedicated proportional 4:3 layouts across all engines and animated clocks (both in Auto UI scaling and manual 1x..4x modes), smart head-safe ground placement in Fighter Overlay, and bit-exact preservation of 128x32 & 256x64.",
+              fr: "Layouts 4:3 proportionnels dédiés sur tous les moteurs et horloges animées (en ui_scale Auto comme en 1x..4x manuel), ligne de sol intelligente dans Fighter Overlay et préservation au pixel près de 128x32 & 256x64.",
+              es: "Diseños 4:3 proporcionales dedicados en todos los motores y relojes animados (en ui_scale Auto y manual 1x..4x), línea de suelo inteligente en Fighter Overlay y preservación exacta de 128x32 y 256x64."
+            }
+          },
+          highlights: {
+            en: [
+              "NEW — Full-Height 4:3 Engine Cards (`128x96` & Multiples): 3-band CRT Weather card, full-height SysInfo gauges across all 3 themes, Top-Quote + Bottom-Sparkline split terminal for Crypto & Stock, 3-tier Cockpit Dashboard, and proportional cover/poster layouts for Spotify, Google Cast, Showcase, GNews & Agenda.",
+              "NEW — Unlocked & Rebalanced 4:3 Animated Clocks: Unlocks Pocket Index, World Clock, Words Clock & Metal Slug Clock from `96x72` up, with non-overlapping Neo-Geo HUD, framed integer-scaled World Map, Pokédex crimson bezels, and proper vertical framing on Mario, Sonic, Castlevania & Mega Man.",
+              "FIX — Head-Safe 4:3 Fighter Grounding: Anchors fitting fighters cleanly to the bottom edge while automatically shifting tall duos onto an off-screen ground line (`2 * scale` px headroom) so tall characters never clip at the head."
+            ],
+            fr: [
+              "NEW — Cartes Moteurs 4:3 Pleine Hauteur (`128x96` & Multiples) : Carte Météo CRT 3 bandes, jauges SysInfo pleine hauteur sur les 3 thèmes, terminal scindé Cotation + Courbe pour Crypto & Bourse, Dashboard Cockpit 3 étages, et mise en page proportionnelle Spotify, Google Cast, Showcase, GNews & Agenda.",
+              "NEW — Horloges Animées 4:3 Débloquées & Équilibrées : Débloque Pocket Index, Horloge Mondiale, Horloge à Mots & Metal Slug dès `96x72`, avec HUD Neo-Geo sans chevauchement, Carte du Monde encadrée, bordures Pokédex et cadrage vertical Mario, Sonic, Castlevania & Mega Man.",
+              "FIX — Ancrage Fighter 4:3 Sans Coupe de Tête : Pose les sprites standards en bas d'écran et bascule automatiquement sur une ligne de sol hors-champ (`2 * scale` px sous le haut) dès qu'un grand personnage dépasse la hauteur verticale."
+            ],
+            es: [
+              "NEW — Tarjetas 4:3 de Altura Completa (`128x96` y Múltiplos): Tarjeta Clima CRT de 3 bandas, medidores SysInfo en los 3 temas, terminal dividido Cotización + Gráfico para Cripto y Bolsa, Dashboard Cockpit de 3 niveles y diseños proporcionales en Spotify, Google Cast, Showcase, GNews y Agenda.",
+              "NEW — Relojes Animados 4:3 Desbloqueados y Equilibrados: Desbloquea Pocket Index, Reloj Mundial, Reloj de Palabras y Metal Slug desde `96x72`, con HUD Neo-Geo limpio, Mapa Mundial escalado, biseles Pokédex y encuadre vertical en Mario, Sonic, Castlevania y Mega Man.",
+              "FIX — Suelo Fighter 4:3 Seguro para Cabezas: Apoya los luchadores estándar en el borde inferior y desplaza automáticamente la línea de suelo fuera de pantalla (`2 * scale` px bajo el borde superior) cuando un sprite alto supera la altura vertical."
+            ]
+          }
+        },
         {
           version: "v4.4.0",
           date: "2026-12-04",
@@ -2119,7 +2165,7 @@
           new_7d: 0,
           new_30d: 0,
           total_known: 0,
-          latest_version: "v4.4.0",
+          latest_version: "v4.4.1",
           latest_adoption_pct: 0,
           github_downloads_total: 0,
           github_latest_downloads: 0
@@ -2611,7 +2657,7 @@
       const totalKnown = Number(kpis.total_known || 0);
       const new30d = Number(kpis.new_30d || 0);
       const new7d = Number(kpis.new_7d || 0);
-      const latestVer = kpis.latest_version || "v4.4.0";
+      const latestVer = kpis.latest_version || "v4.4.1";
       const adoptionPct = Number(kpis.latest_adoption_pct || 0);
 
       document.getElementById("kpi-active-val").textContent = isLive ? String(active30d) : "—";

@@ -2190,6 +2190,8 @@ mod tests {
         parse_dmd_stream_compact(&raw).expect("valid DMDZ v2 test stream")
     }
 
+    static TEST_MQTT_GLOBAL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     #[test]
     fn test_format_game_name() {
         assert_eq!(format_game_name("super-mario_bros"), "Super Mario Bros");
@@ -2208,6 +2210,9 @@ mod tests {
 
     #[test]
     fn test_missing_game_marquee_displays_cyan_game_name_not_system_marquee() {
+        let _mqtt_guard = TEST_MQTT_GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let tmp_dir = std::env::temp_dir().join(format!(
             "arcadematrix_missing_game_marquee_test_{}",
             std::process::id()
@@ -2508,6 +2513,9 @@ mod tests {
         use image::codecs::gif::GifEncoder;
         use image::{Delay, Frame, Rgba, RgbaImage};
 
+        let _mqtt_guard = TEST_MQTT_GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let tmp_dir = std::env::temp_dir().join(format!(
             "arcadematrix_offline_rgb888_gif_test_{}",
             std::process::id()
@@ -2744,6 +2752,9 @@ mod tests {
 
     #[test]
     fn test_handle_frontend_sync_payload_e2e_offline_tate_preemption_and_stopped() {
+        let _mqtt_guard = TEST_MQTT_GLOBAL_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let tmp_dir = std::env::temp_dir().join(format!(
             "arcadematrix_e2e_mqtt_offline_tate_{}",
             std::process::id()

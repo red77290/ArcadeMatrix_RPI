@@ -406,14 +406,15 @@ impl FighterEngine {
     /// Computes `(scale, y1, y2)` for a fighter pair on `(matrix_width, matrix_height)`.
     ///
     /// - On `4:3` CRT panels (`is_landscape_4x3_family`), both fighters share a single ground
-    ///   line `ground_y_screen = (matrix_height as i32 - 1).max(1 + tallest * scale)`:
+    ///   line `ground_y_screen = (matrix_height as i32 - 1).max((2 + tallest) * scale)`:
     ///   - When the tallest standing sprite (`ground_y - head_y`) fits vertically inside the
     ///     panel, `ground_y_screen = matrix_height - 1` so both fighters stand firmly on the
     ///     bottom edge instead of floating in mid-air.
     ///   - When a tall sprite exceeds the panel's vertical resolution (e.g. Gouki `108px` on
     ///     `128x96`, or `fighters_64` on `96x72`), `ground_y_screen` drops below the bottom
-    ///     edge (`1 + tallest * scale > matrix_height - 1`) so the tallest head stays pinned
-    ///     at `y = 1` (never decapitated) and the overflow is cropped cleanly at the legs/feet.
+    ///     edge (`(2 + tallest) * scale > matrix_height - 1`) so the tallest head stays pinned
+    ///     at `y = 2 * scale` (`2px` below top at `1x`, preserving walk-bob headroom) and both
+    ///     fighters share that imaginary off-screen ground line with overflow cropped at the legs.
     /// - All non-`4:3` layouts (`128x32`, `256x64`, `192x32`, TATE, etc.) retain their exact
     ///   existing placement untouched.
     pub(crate) fn compute_pair_placement(
@@ -457,7 +458,7 @@ impl FighterEngine {
             let h1 = (c1_meta.ground_y - c1_meta.head_y).max(0);
             let h2 = (c2_meta.ground_y - c2_meta.head_y).max(0);
             let tallest = h1.max(h2);
-            let head_safe_ground_y = 1 + tallest * scale;
+            let head_safe_ground_y = (2 + tallest) * scale;
             let ground_y_screen = (matrix_height as i32 - 1).max(head_safe_ground_y);
             (
                 ground_y_screen - (c1_meta.ground_y * scale),
@@ -1253,42 +1254,55 @@ mod tests {
             has_super: true,
         };
 
-        // 1. Shorter sprites on 128x96: stand cleanly on floor y = 95, heads well inside [1..95]
+        // 1. Shorter sprites on 128x96: stand cleanly on floor y = 95, heads well inside [2..95]
         let (scale, y1, y2) =
             FighterEngine::compute_pair_placement(128, 96, false, &haohmaru, &chunli);
         assert_eq!(scale, 1);
         assert_eq!(y1 + haohmaru.ground_y, 95);
         assert_eq!(y2 + chunli.ground_y, 95);
-        assert!(y1 + haohmaru.head_y >= 1);
-        assert!(y2 + chunli.head_y >= 1);
+        assert!(y1 + haohmaru.head_y >= 2);
+        assert!(y2 + chunli.head_y >= 2);
 
         // 2. Taller sprites on 128x96 (Gouki 108px > 96px):
-        // Ground drops to 109 (> 95) so Gouki's head stays at y = 1 (never cropped at top!),
-        // both fighters share the exact same ground line, and ankles overflow below y = 95.
+        // Ground drops to 110 (> 95) so Gouki's head stays at y = 2 (walk-bob safe!),
+        // both fighters share the exact same imaginary off-screen ground line, and ankles crop below y = 95.
         let (scale, y1, y2) = FighterEngine::compute_pair_placement(128, 96, false, &gouki, &bison);
         assert_eq!(scale, 1);
-        assert_eq!(y1 + gouki.head_y, 1, "Tallest head must never clip < 1");
-        assert_eq!(y2 + bison.head_y, 5);
+        assert_eq!(y1 + gouki.head_y, 2, "Tallest head must sit 2px below top");
+        assert_eq!(y2 + bison.head_y, 6);
         assert_eq!(
             y1 + gouki.ground_y,
             y2 + bison.ground_y,
-            "Both fighters must share the exact same ground line"
+            "Both fighters must share the exact same imaginary off-screen ground line"
         );
-        assert_eq!(y1 + gouki.ground_y, 109);
+        assert_eq!(y1 + gouki.ground_y, 110);
 
         // 3. Multiples (96x72 and 256x192 at 1x): never decapitates when sprite exceeds height
         let (scale_72, y1_72, _) =
             FighterEngine::compute_pair_placement(96, 72, false, &gouki, &chunli);
         assert_eq!(scale_72, 1);
-        assert_eq!(y1_72 + gouki.head_y, 1);
+        assert_eq!(y1_72 + gouki.head_y, 2);
 
         let (scale_192, y1_192, y2_192) =
             FighterEngine::compute_pair_placement(256, 192, false, &gouki, &bison);
         assert_eq!(scale_192, 2);
-        assert_eq!(y1_192 + gouki.head_y * scale_192, 1);
+        assert_eq!(y1_192 + gouki.head_y * scale_192, 4);
         assert_eq!(
             y1_192 + gouki.ground_y * scale_192,
             y2_192 + bison.ground_y * scale_192
         );
+
+        // 4. Strict zero-regression on 128x32 and 256x64 (exact legacy formulas preserved)
+        let (s_32, y1_32, y2_32) =
+            FighterEngine::compute_pair_placement(128, 32, true, &gouki, &bison);
+        assert_eq!(s_32, 1);
+        assert_eq!(y1_32, 1 - gouki.head_y);
+        assert_eq!(y2_32, (1 - gouki.head_y) + gouki.ground_y - bison.ground_y);
+
+        let (s_64, y1_64, y2_64) =
+            FighterEngine::compute_pair_placement(256, 64, false, &gouki, &bison);
+        assert_eq!(s_64, 1);
+        assert_eq!(y1_64, 1 - gouki.head_y);
+        assert_eq!(y2_64, (1 - gouki.head_y) + gouki.ground_y - bison.ground_y);
     }
 }

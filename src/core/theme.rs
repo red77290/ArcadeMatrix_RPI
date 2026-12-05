@@ -29,8 +29,12 @@ impl ThemeInfo {
                 Some((min_w, min_h)) => w >= min_w && h >= min_h,
                 None => false,
             }
+        } else if w >= self.min_landscape.0 && h >= self.min_landscape.1 {
+            true
+        } else if crate::core::types::DisplayGeometry::is_landscape_4x3_family(w, h) {
+            w >= 96 && h >= 72
         } else {
-            w >= self.min_landscape.0 && h >= self.min_landscape.1
+            false
         }
     }
 }

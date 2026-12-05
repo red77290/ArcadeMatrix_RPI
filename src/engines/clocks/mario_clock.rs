@@ -508,6 +508,8 @@ impl MarioClock {
         let is_base_4x1 = (w == 128 && h == 32) || (w == 256 && h == 64);
         let ground_top = if is_portrait { 70 } else { h - GROUND_H };
 
+        let is_4x3 =
+            crate::core::types::DisplayGeometry::is_landscape_4x3_family(w as u32, h as u32);
         let (hour_x, minute_x, block_y) = if is_portrait {
             if w >= 64 {
                 (10, 35, 24)
@@ -516,7 +518,8 @@ impl MarioClock {
             }
         } else if is_wide_tall {
             let scene_left = (w - SCENE) / 2;
-            (scene_left + 13, scene_left + 32, 8)
+            let by = if is_4x3 { ((h * 38) / 100).max(8) } else { 8 };
+            (scene_left + 13, scene_left + 32, by)
         } else if !is_base_4x1 && w >= 160 {
             let hx = (w * 52) / 100;
             (hx, hx + 22, 3)

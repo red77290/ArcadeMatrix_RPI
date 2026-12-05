@@ -562,7 +562,7 @@ impl CastleClock {
                 self.jump_t = 0.0;
             } else {
                 self.simon_x = -20.0;
-                self.simon_y = if h >= 48 { 48.0 - 30.0 } else { 0.0 };
+                self.simon_y = if h >= 48 { (h - 16 - 30) as f32 } else { 0.0 };
             }
         }
 
@@ -892,8 +892,17 @@ impl CastleClock {
                 }
             }
         } else if h >= 48 {
-            // --- Tall Layout: Blood Red Gothic Digits Centered (`84` on 256x64) ---
-            let (scale, tw) = if w < 96 { (2, 44) } else { (4, 88) };
+            // --- Tall Layout: Blood Red Gothic Digits Centered (`84` on 256x64, proportional on 4:3) ---
+            let is_4x3 =
+                crate::core::types::DisplayGeometry::is_landscape_4x3_family(w as u32, h as u32);
+            let (scale, tw) = if is_4x3 {
+                let s = (4 * (h / 96).max(1)).min((w / 25).max(2));
+                (s, 22 * s)
+            } else if w < 96 {
+                (2, 44)
+            } else {
+                (4, 88)
+            };
             let time_x = (w - tw) / 2;
             let time_y = (h - 16 - 5 * scale) / 2 + 2;
             Self::draw_gothic_time(matrix, time_x, time_y, &time_buf, crimson, scale);

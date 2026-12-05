@@ -399,6 +399,10 @@ impl FighterEngine {
         if self.active {
             let is_tate =
                 self.matrix_width < 48 || self.matrix_height > (self.matrix_width * 3) / 2;
+            let is_4x3 = crate::core::types::DisplayGeometry::is_landscape_4x3_family(
+                self.matrix_width,
+                self.matrix_height,
+            );
             let (mut p1_scale, mut p1_ground_y, mut p1_head_y) = (1, 32, 0);
             if let Some(ref mut p1) = self.p1 {
                 let is_32px = p1.character.meta.width <= 32;
@@ -407,6 +411,12 @@ impl FighterEngine {
                         (self.matrix_width / 64) as i32
                     } else {
                         1
+                    }
+                } else if is_4x3 {
+                    if is_32px {
+                        (self.matrix_height / 32).min(self.matrix_width / 64) as i32
+                    } else {
+                        (self.matrix_height / 64).min(self.matrix_width / 128) as i32
                     }
                 } else if self.matrix_height >= 64 && is_32px {
                     (self.matrix_height / 32) as i32
@@ -418,7 +428,7 @@ impl FighterEngine {
                 p1_scale = scale;
                 p1_ground_y = p1.character.meta.ground_y as i32;
                 p1_head_y = p1.character.meta.head_y as i32;
-                p1.y = if is_tate {
+                p1.y = if is_tate || is_4x3 {
                     (self.matrix_height as i32 - 1) - (p1_ground_y * scale)
                 } else {
                     (1 - p1_head_y) * scale
@@ -432,6 +442,12 @@ impl FighterEngine {
                     } else {
                         1
                     }
+                } else if is_4x3 {
+                    if is_32px {
+                        (self.matrix_height / 32).min(self.matrix_width / 64) as i32
+                    } else {
+                        (self.matrix_height / 64).min(self.matrix_width / 128) as i32
+                    }
                 } else if self.matrix_height >= 64 && is_32px {
                     (self.matrix_height / 32) as i32
                 } else {
@@ -439,7 +455,7 @@ impl FighterEngine {
                 }
                 .max(1);
                 p2.scale = scale;
-                p2.y = if is_tate {
+                p2.y = if is_tate || is_4x3 {
                     (self.matrix_height as i32 - 1) - (p2.character.meta.ground_y as i32 * scale)
                 } else {
                     let ground_y = (1 - p1_head_y) + (p1_ground_y * p1_scale);
@@ -627,11 +643,21 @@ impl FighterEngine {
             let c2 = FighterChar::load_char(&char2_dir, meta2.clone());
             if let (Some(c1), Some(c2)) = (c1, c2) {
                 let is_32px = dir_path.to_string_lossy().contains("32");
+                let is_4x3 = crate::core::types::DisplayGeometry::is_landscape_4x3_family(
+                    matrix_width,
+                    matrix_height,
+                );
                 let scale = if is_tate {
                     if matrix_width >= 96 && is_32px {
                         (matrix_width / 64) as i32
                     } else {
                         1
+                    }
+                } else if is_4x3 {
+                    if is_32px {
+                        (matrix_height / 32).min(matrix_width / 64) as i32
+                    } else {
+                        (matrix_height / 64).min(matrix_width / 128) as i32
                     }
                 } else if matrix_height >= 64 && is_32px {
                     (matrix_height / 32) as i32
@@ -640,8 +666,8 @@ impl FighterEngine {
                 }
                 .max(1);
 
-                let (y1, y2) = if is_tate {
-                    // In TATE mode, fighters stand on the very bottom pixel of the screen: groundY = screenH - 1
+                let (y1, y2) = if is_tate || is_4x3 {
+                    // In TATE and 4:3 CRT modes, fighters stand on the bottom pixel of the screen: groundY = screenH - 1
                     let ground_y_screen = matrix_height as i32 - 1;
                     (
                         ground_y_screen - (c1.meta.ground_y as i32 * scale),

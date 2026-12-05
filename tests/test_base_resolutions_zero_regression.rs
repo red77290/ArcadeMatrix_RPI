@@ -254,3 +254,143 @@ fn test_custom_192x32_and_ultrawide_clocks_balanced_coverage() {
         TetrisClock::new(false).render(&mut s_tet, "14:37", &font, 2);
     }
 }
+
+fn count_lit_in_y_range(surface: &MockSurface, y0: u32, y1: u32) -> usize {
+    let mut lit = 0usize;
+    for y in y0..y1.min(surface.canvas.height()) {
+        for x in 0..surface.canvas.width() {
+            let p = surface.canvas.get_pixel(x, y);
+            if p[0] > 0 || p[1] > 0 || p[2] > 0 {
+                lit += 1;
+            }
+        }
+    }
+    lit
+}
+
+#[test]
+fn test_4x3_aspect_ratio_and_multiples_coverage() {
+    use arcadematrix::core::types::DisplayGeometry;
+
+    // 1. Exact isolation of 4:3 landscape family vs all standard widescreens, squares, and TATE
+    for &(w, h) in &[
+        (64u32, 48u32),
+        (96, 72),
+        (128, 96),
+        (192, 144),
+        (256, 192),
+        (384, 288),
+        (512, 384),
+    ] {
+        assert!(
+            DisplayGeometry::is_landscape_4x3_family(w, h),
+            "{}x{} must be classified as 4:3 family",
+            w,
+            h
+        );
+    }
+    for &(w, h) in &[
+        (64u32, 32u32),
+        (128, 32),
+        (192, 32),
+        (256, 32),
+        (128, 64),
+        (192, 64),
+        (256, 64),
+        (384, 64),
+        (64, 64),
+        (128, 128),
+        (32, 64),
+        (64, 128),
+        (64, 256),
+        (96, 128),
+    ] {
+        assert!(
+            !DisplayGeometry::is_landscape_4x3_family(w, h),
+            "{}x{} must NOT be classified as 4:3 family",
+            w,
+            h
+        );
+    }
+
+    // 2. All 4 wide clock themes (32, 33, 37, 41) unlocked on 96x72, 128x96, 192x144, 256x192, 384x288
+    let renderer = BaseRenderer::new();
+    let font = renderer.font();
+    for &(w, h) in &[
+        (96u32, 72u32),
+        (128, 96),
+        (192, 144),
+        (256, 192),
+        (384, 288),
+    ] {
+        for id in [32, 33, 37, 41] {
+            assert!(
+                is_theme_compatible(id, w, h),
+                "theme {} must be compatible on {}x{}",
+                id,
+                w,
+                h
+            );
+        }
+
+        // Binary, Mario, Castle, MegaMan, Sonic, MetalSlug, Pokedex, WorldMap, Words populate top, middle, and bottom thirds
+        let mut s_bin = MockSurface::new(w, h);
+        BinaryClock::new().render(&mut s_bin, 23, 59, 58, &font, 1);
+        assert!(count_lit_in_y_range(&s_bin, h / 6, (5 * h) / 6) > 30);
+
+        let mut s_mario = MockSurface::new(w, h);
+        let mut mario = MarioClock::new();
+        mario.draw(&mut s_mario, 14, 37, 0.016);
+        assert!(count_lit_in_y_range(&s_mario, 0, h / 3) > 40);
+        assert!(count_lit_in_y_range(&s_mario, h / 3, (2 * h) / 3) > 40);
+        assert!(count_lit_in_y_range(&s_mario, (2 * h) / 3, h) > 40);
+
+        let mut s_castle = MockSurface::new(w, h);
+        let mut castle = CastleClock::new();
+        castle.draw(&mut s_castle, 14, 37, 45, 0.016);
+        for _ in 0..25 {
+            s_castle.canvas.fill(0);
+            castle.draw(&mut s_castle, 14, 38, 0, 0.03);
+        }
+        assert!(count_lit_in_y_range(&s_castle, h / 4, (3 * h) / 4) > 40);
+        assert!(count_lit_in_y_range(&s_castle, (2 * h) / 3, h) > 40);
+
+        let mut s_sonic = MockSurface::new(w, h);
+        let mut sonic = SonicClock::new();
+        sonic.draw(&mut s_sonic, 14, 37, 45, 0.016);
+        for _ in 0..20 {
+            s_sonic.canvas.fill(0);
+            sonic.draw(&mut s_sonic, 14, 38, 0, 0.03);
+        }
+        assert!(count_lit_in_y_range(&s_sonic, 0, h / 2) > 40);
+        assert!(count_lit_in_y_range(&s_sonic, h / 2, h) > 40);
+
+        let mut s_mm = MockSurface::new(w, h);
+        MegamanClock::new().draw(&mut s_mm, 14, 37, 45, 0.016);
+        assert!(count_lit_in_y_range(&s_mm, h / 5, (3 * h) / 5) > 40);
+        assert!(count_lit_in_y_range(&s_mm, (3 * h) / 5, h) > 40);
+
+        let mut s_ms = MockSurface::new(w, h);
+        let mut ms = MetalSlugClock::new();
+        ms.draw(&mut s_ms, 14, 37, 45, 0.033);
+        assert!(count_lit_in_y_range(&s_ms, 0, h / 3) > 40);
+        assert!(count_lit_in_y_range(&s_ms, (2 * h) / 3, h) > 40);
+
+        let mut s_pdx = MockSurface::new(w, h);
+        PokedexClock::new().render(&mut s_pdx, 14, 37, 45, &font, 1);
+        assert!(count_lit_in_x_range(&s_pdx, 0, w / 4) > 40);
+        assert!(count_lit_in_x_range(&s_pdx, (3 * w) / 4, w) > 40);
+        assert!(count_lit_in_y_range(&s_pdx, 0, h / 4) > 40);
+        assert!(count_lit_in_y_range(&s_pdx, (3 * h) / 4, h) > 40);
+
+        let mut s_wm = MockSurface::new(w, h);
+        WorldMapClock::new().render(&mut s_wm, 14, 37, &font, 1);
+        assert!(count_lit_in_y_range(&s_wm, 0, h / 3) > 30);
+        assert!(count_lit_in_y_range(&s_wm, (2 * h) / 3, h) > 30);
+
+        let mut s_words = MockSurface::new(w, h);
+        WordsClock::new().render(&mut s_words, 14, 35, &font, 1, "fr");
+        assert!(count_lit_in_y_range(&s_words, 0, h / 2) > 20);
+        assert!(count_lit_in_y_range(&s_words, h / 2, h) > 20);
+    }
+}

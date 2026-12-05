@@ -45,7 +45,9 @@ impl PokedexClock {
     ) {
         let w = matrix.width() as i32;
         let h = matrix.height() as i32;
-        let valid_tall = w >= 64 && h >= 64 && (h > w || w >= 192);
+        let is_4x3 =
+            crate::core::types::DisplayGeometry::is_landscape_4x3_family(w as u32, h as u32);
+        let valid_tall = w >= 64 && h >= 64 && (h > w || w >= 192 || is_4x3);
         let valid_ribbon = w >= 192 && h >= 32 && h < 64;
         if !valid_tall && !valid_ribbon {
             super::wide_only_notice(matrix, font, scale);
@@ -156,22 +158,35 @@ impl PokedexClock {
 
         let d = cwscene::divisor(h);
         cwscene::draw_background(matrix, &POKEDEX_BG, w, h);
-        if w > 64 && !(w == 256 && h == 64) {
+        if (w > 64 || h > 64) && !(w == 256 && h == 64) {
             let ox = cwscene::origin_x(w, h);
+            let oy = cwscene::origin_y(h);
             let scene_w = cwscene::scaled_size(h);
+            if oy > 1 && is_4x3 {
+                matrix.fill_rect(0, 0, w, oy, 180, 24, 36);
+                matrix.fill_rect(0, 0, w, 2, 225, 60, 72);
+                matrix.fill_rect(0, oy - 1, w, 1, 110, 10, 18);
+                let by = oy + scene_w;
+                let bh = h - by;
+                if bh > 0 {
+                    matrix.fill_rect(0, by, w, bh, 180, 24, 36);
+                    matrix.fill_rect(0, by, w, 1, 225, 60, 72);
+                    matrix.fill_rect(0, h - 2, w, 2, 110, 10, 18);
+                }
+            }
             for &(wx, ww) in &[(0, ox), (ox + scene_w, w - (ox + scene_w))] {
                 if ww <= 2 {
                     continue;
                 }
                 matrix.fill_rect(wx, 0, ww, h, 180, 24, 36);
                 matrix.fill_rect(wx, 0, ww, 2, 225, 60, 72);
-                matrix.fill_rect(wx, h - 2, ww, 2, 110, 10, 18);
+                matrix.fill_rect(wx, h - 2, w.min(ww), 2, 110, 10, 18);
                 matrix.fill_rect(wx, 2, 1, h - 4, 120, 14, 22);
                 matrix.fill_rect(wx + ww - 1, 2, 1, h - 4, 120, 14, 22);
                 if ww >= 20 && h >= 24 {
                     let cx = wx + ww / 2;
                     let cy = h / 2;
-                    let r = 7i32;
+                    let r = (7 * (h / 96).max(1)).min(ww / 2 - 2);
                     for dy in -r..=r {
                         for dx in -r..=r {
                             let d2 = dx * dx + dy * dy;

@@ -1741,7 +1741,11 @@ impl Engine for GNewsEngine {
                     }
                 }
             } else if self.display_mode == "static_paged" {
-                let lines_per_page = if mh >= 64 { 4usize } else { 2usize };
+                let lines_per_page = if mh >= 64 {
+                    (((mh as i32) - body_y) / 9).max(4) as usize
+                } else {
+                    2usize
+                };
                 let start_idx = self.current_page_index * lines_per_page;
                 for (row, line) in self
                     .cached_display_lines

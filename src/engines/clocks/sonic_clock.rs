@@ -450,7 +450,7 @@ impl SonicClock {
                 self.jump_t = 0.0;
             } else {
                 self.sonic_x = -30.0;
-                self.sonic_y = if h >= 48 { 64.0 - 16.0 - 39.0 } else { 0.0 };
+                self.sonic_y = if h >= 48 { (h - 16 - 39) as f32 } else { 0.0 };
             }
         }
 
@@ -767,13 +767,30 @@ impl SonicClock {
                 }
             }
         } else if h >= 48 {
-            let (scale, tw) = if w < 96 { (2, 44) } else { (4, 88) };
+            let is_4x3 =
+                crate::core::types::DisplayGeometry::is_landscape_4x3_family(w as u32, h as u32);
+            let (scale, tw) = if is_4x3 {
+                let s = if w < 160 {
+                    (3 * (h / 96).max(1)).min((w / 25).max(2))
+                } else {
+                    (4 * (h / 96).max(1)).min((w / 28).max(3))
+                };
+                (s, 22 * s)
+            } else if w < 96 {
+                (2, 44)
+            } else {
+                (4, 88)
+            };
             let time_x = (w - tw) / 2;
             let sky_h = h - 16;
-            let time_y = (sky_h - 5 * scale) / 2 + 1;
-            let box_x = (time_x - 32).max(2);
+            let time_y = if is_4x3 {
+                ((sky_h * 28) / 100).max(4)
+            } else {
+                (sky_h - 5 * scale) / 2 + 1
+            };
+            let box_x = if is_4x3 { 6 } else { (time_x - 32).max(2) };
             let box_y = sky_h - 32;
-            if w >= 128 {
+            if w >= 128 || (is_4x3 && w >= 96) {
                 Self::blit_sprite(
                     matrix,
                     &SONIC_ITEM_BOX_PAL,
@@ -786,7 +803,21 @@ impl SonicClock {
                 );
             }
             Self::draw_arcade_time(matrix, time_x, time_y, &time_buf, yellow_time, scale);
-            if time_x + tw + 22 <= w {
+            if is_4x3 {
+                Self::blit_sprite(
+                    matrix,
+                    ring_pal,
+                    ring_pix,
+                    16,
+                    16,
+                    (w - 24).max(box_x + 36),
+                    sky_h - 26,
+                    false,
+                );
+                if h >= 90 && w >= 112 {
+                    Self::blit_sprite(matrix, ring_pal, ring_pix, 16, 16, (w - 16) / 2, 4, false);
+                }
+            } else if time_x + tw + 22 <= w {
                 Self::blit_sprite(
                     matrix,
                     ring_pal,
@@ -798,8 +829,9 @@ impl SonicClock {
                     false,
                 );
             }
-            if w >= 176 {
-                let moto_x = (w - 48) + moto_offset as i32;
+            if w >= 176 || (is_4x3 && w >= 120) {
+                let moto_base = if is_4x3 { w - 44 } else { w - 48 };
+                let moto_x = moto_base + (moto_offset * if is_4x3 { 0.6 } else { 1.0 }) as i32;
                 Self::blit_sprite(
                     matrix,
                     &SONIC_MOTOBUG_PAL,

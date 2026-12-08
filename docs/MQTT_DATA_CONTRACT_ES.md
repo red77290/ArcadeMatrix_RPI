@@ -8,6 +8,17 @@ Para Home Assistant hay blueprints listos: ver [HOME_ASSISTANT_ES.md](HOME_ASSIS
 
 ---
 
+## Índice
+
+- [1. Topics e instantánea retained](#1-topics-e-instantánea-retained)
+- [2. Campos comunes](#2-campos-comunes)
+- [3. Tipos de página](#3-tipos-de-página)
+- [4. Límites](#4-límites)
+- [5. Versiones y compatibilidad](#5-versiones-y-compatibilidad)
+- [6. Avisos](#6-avisos)
+
+---
+
 ## 1. Topics e instantánea retained
 
 - Una pantalla MQTT Data lista de 1 a 6 **topics** (su único ajuste). Cada topic es una página, mostrada en el orden de los topics.

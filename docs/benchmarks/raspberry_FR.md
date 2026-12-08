@@ -4,6 +4,13 @@
 
 Ce document compare les performances d'ArcadeMatrix entre différentes implémentations de langages et modèles de Raspberry Pi.
 
+## Sommaire
+
+- [Comparaison des Langages (Pi 4, Matrice 64x64)](#comparaison-des-langages-pi-4-matrice-64x64)
+- [Performances Matérielles (Implémentation Rust)](#performances-matérielles-implémentation-rust)
+
+---
+
 ## Comparaison des Langages (Pi 4, Matrice 64x64)
 
 Le tableau suivant démontre pourquoi ArcadeMatrix a été migré de Python vers Rust, et comment il se compare à une implémentation théorique en pur C/C++.

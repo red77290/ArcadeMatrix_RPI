@@ -4,6 +4,17 @@
 
 Este documento explica el propósito, los requisitos previos y el uso de cada script en el directorio `scripts/`. Ayudan a **compilar**, **desplegar**, **crear imágenes SD**, **diagnosticar** y **validar** ArcadeMatrix_RPi en todas las plataformas.
 
+## Índice
+
+- [Requisitos Previos](#requisitos-previos)
+- [🛠 Compilación](#-compilación)
+- [🚀 Despliegue](#-despliegue)
+- [💿 Creación de Imagen SD](#-creación-de-imagen-sd)
+- [🩺 Ejecución / Diagnóstico en la Pi](#-ejecución--diagnóstico-en-la-pi)
+- [✅ Herramientas y Validación](#-herramientas-y-validación)
+
+---
+
 ## Requisitos Previos
 
 ### 1. Docker

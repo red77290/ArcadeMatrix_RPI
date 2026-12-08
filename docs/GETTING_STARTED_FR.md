@@ -6,6 +6,15 @@ Ce guide s'adresse aux développeurs qui mettent en place un **environnement de 
 
 ---
 
+## Sommaire
+
+- [1. Prérequis système](#1-prérequis-système)
+- [2. Compiler et exécuter en local (Dev / Mock Matrix)](#2-compiler-et-exécuter-en-local-dev--mock-matrix)
+- [3. Exécuter la suite de tests](#3-exécuter-la-suite-de-tests)
+- [4. Cross-compilation et Déploiement Raspberry Pi](#4-cross-compilation-et-déploiement-raspberry-pi)
+
+---
+
 ## 1. Prérequis système
 
 - **Rust Toolchain (1.75+)** : installable via `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`

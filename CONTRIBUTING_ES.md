@@ -6,6 +6,18 @@
 
 Este documento describe la filosofía, la arquitectura y las convenciones de código del proyecto para garantizar una base de código robusta y mantenible a medida que el proyecto escala.
 
+## Índice
+
+- [Filosofía del proyecto](#filosofía-del-proyecto)
+- [Separación de responsabilidades: el Rendering Pipeline](#separación-de-responsabilidades-el-rendering-pipeline)
+- [Convenciones de código](#convenciones-de-código)
+- [La arquitectura de motores (Registry / Descriptor / Factory)](#la-arquitectura-de-motores-registry--descriptor--factory)
+- [Añadir un nuevo motor](#añadir-un-nuevo-motor)
+- [Añadir un nuevo Renderer](#añadir-un-nuevo-renderer)
+- [Architecture Decision Records (ADR)](#architecture-decision-records-adr)
+
+---
+
 ## Filosofía del proyecto
 
 El proyecto ArcadeMatrix se divide en tres fases evolutivas distintas:

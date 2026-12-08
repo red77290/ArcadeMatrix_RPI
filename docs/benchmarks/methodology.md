@@ -4,6 +4,13 @@
 
 This directory tracks the performance of ArcadeMatrix across different hardware generations.
 
+## Table of Contents
+
+- [How to measure](#how-to-measure)
+- [Important Metrics](#important-metrics)
+
+---
+
 ## How to measure
 1. Enable `FPS_LOGGING=True` in `core/config.py` (or inject it via env variables).
 2. Let the rotation loop run for exactly 5 minutes.

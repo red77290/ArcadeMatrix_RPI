@@ -8,6 +8,21 @@ The configuration system relies exclusively on a single `config.json` file locat
 
 ---
 
+## Table of Contents
+
+- [1. Global Structure](#1-global-structure)
+- [2. The `"matrix"` Block (Hardware Driver)](#2-the-matrix-block-hardware-driver)
+- [3. The `"wifi"` Block](#3-the-wifi-block)
+- [4. The `"system"` Block (Environment & Standby)](#4-the-system-block-environment--standby)
+- [5. The `"mqtt"` Block (Recalbox / Batocera / RetroPie Marquees & In-Game Showcase)](#5-the-mqtt-block-recalbox--batocera--retropie-marquees--in-game-showcase)
+- [5b. The `"data_mqtt"` Block (MQTT Data broker)](#5b-the-data_mqtt-block-mqtt-data-broker)
+- [6. API Security (`api_auth_enabled` / `api_token`)](#6-api-security-api_auth_enabled--api_token)
+- [7. Engines: `"instances"` & `"rotation"`](#7-engines-instances--rotation)
+- [8. Self-Healing Validation](#8-self-healing-validation)
+- [9. Engine Configurations](#9-engine-configurations)
+
+---
+
 ## 1. Global Structure
 
 ```json

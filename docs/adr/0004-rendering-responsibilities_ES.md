@@ -2,6 +2,15 @@
 
 # ADR-0004: separación de responsabilidades de renderizado
 
+## Índice
+
+- [Status](#status)
+- [Context](#context)
+- [Decision](#decision)
+- [Consequences](#consequences)
+
+---
+
 ## Status
 Accepted
 

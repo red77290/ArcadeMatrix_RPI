@@ -2,6 +2,15 @@
 
 # ADR 0001: Engine System Architecture
 
+## Table of Contents
+
+- [Status](#status)
+- [Context](#context)
+- [Decision](#decision)
+- [Consequences](#consequences)
+
+---
+
 ## Status
 Accepted
 

@@ -6,6 +6,16 @@ Ce document formalise la parité architecturale normative et les garanties temps
 
 ---
 
+## Sommaire
+
+- [1. Synthèse Exécutive & Invariants de Conception](#1-synthèse-exécutive--invariants-de-conception)
+- [2. Identité d'Intention & Machine à États du Cycle de Vie](#2-identité-dintention--machine-à-états-du-cycle-de-vie)
+- [3. Frontière Temps Réel (Zéro-Allocation & Zéro-Mutex)](#3-frontière-temps-réel-zéro-allocation--zéro-mutex)
+- [4. Différences Intentionnelles de Plateforme](#4-différences-intentionnelles-de-plateforme)
+- [5. Suite de Tests Automatisés de Vérification & Conformité](#5-suite-de-tests-automatisés-de-vérification--conformité)
+
+---
+
 ## 1. Synthèse Exécutive & Invariants de Conception
 
 Les deux plateformes adhèrent au modèle d'exécution **V1.6-FinalLocked**, imposant une séparation stricte entre le **Plan de Contrôle (Core 0 / Async Tokio)** et le **Plan de Rendu Temps Réel (Core 1 / Thread H-Core)**.

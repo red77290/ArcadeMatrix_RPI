@@ -6,6 +6,16 @@ This document formalizes the normative architectural parity and real-time guaran
 
 ---
 
+## Table of Contents
+
+- [1. Executive Summary & Design Invariants](#1-executive-summary--design-invariants)
+- [2. Intent Identity & Lifecycle State Machine](#2-intent-identity--lifecycle-state-machine)
+- [3. Realtime Boundary (Zero-Allocation & Zero-Mutex)](#3-realtime-boundary-zero-allocation--zero-mutex)
+- [4. Intentional Platform Differences](#4-intentional-platform-differences)
+- [5. Automated Verification & Compliance Test Suite](#5-automated-verification--compliance-test-suite)
+
+---
+
 ## 1. Executive Summary & Design Invariants
 
 Both platforms adhere to the **V1.6-FinalLocked** execution model, enforcing strict separation between the **Control Plane (Core 0 / Async Tokio)** and the **Realtime Render Plane (Core 1 / H-Core Thread)**.

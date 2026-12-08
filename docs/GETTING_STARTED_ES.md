@@ -6,6 +6,15 @@ Esta guía está pensada para desarrolladores que montan un **entorno de desarro
 
 ---
 
+## Índice
+
+- [1. Requisitos del sistema](#1-requisitos-del-sistema)
+- [2. Compilar y ejecutar en local (Dev / Mock Matrix)](#2-compilar-y-ejecutar-en-local-dev--mock-matrix)
+- [3. Ejecutar la suite de tests](#3-ejecutar-la-suite-de-tests)
+- [4. Compilación cruzada y despliegue en Raspberry Pi](#4-compilación-cruzada-y-despliegue-en-raspberry-pi)
+
+---
+
 ## 1. Requisitos del sistema
 
 - **Rust Toolchain (1.75+)**: instalable con `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`

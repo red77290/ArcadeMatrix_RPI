@@ -6,6 +6,18 @@ Este documento detalla la arquitectura de software, el funcionamiento interno de
 
 ---
 
+## Índice
+
+- [1. Objetivo y Visión General](#1-objetivo-y-visión-general)
+- [2. Pipeline de Procesamiento Global](#2-pipeline-de-procesamiento-global)
+- [3. Especificaciones de Formatos MUGEN Decodificados](#3-especificaciones-de-formatos-mugen-decodificados)
+- [4. Especificación del Formato Binario `.fgt` (ArcadeMatrix Fighter Format)](#4-especificación-del-formato-binario-fgt-arcadematrix-fighter-format)
+- [5. Algoritmo de Resolución de Paletas (`resolve_master_palette`)](#5-algoritmo-de-resolución-de-paletas-resolve_master_palette)
+- [6. Guía para Desarrolladores: Cómo Contribuir](#6-guía-para-desarrolladores-cómo-contribuir)
+- [7. Comandos de Validación y Pruebas](#7-comandos-de-validación-y-pruebas)
+
+---
+
 ## 1. Objetivo y Visión General
 
 El script **`mugen_extractor.py`** tiene como misión convertir personajes diseñados para el motor de juegos de lucha **Elecbyte M.U.G.E.N** en animaciones binarias optimizadas (`.fgt` / `.fgt.gz`) para los motores de combate de **ArcadeMatrix** (ESP32 en C++ y Raspberry Pi en Rust/Python).

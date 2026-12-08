@@ -2,6 +2,15 @@
 
 # ADR-0004 : séparation des responsabilités de rendu
 
+## Sommaire
+
+- [Status](#status)
+- [Context](#context)
+- [Decision](#decision)
+- [Consequences](#consequences)
+
+---
+
 ## Status
 Accepted
 

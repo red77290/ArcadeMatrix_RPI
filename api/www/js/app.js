@@ -995,6 +995,8 @@ function initNetworkSettings() {
         pass: document.getElementById('hw-mqtt-pass').value,
         use_showcase_broker: document.getElementById('hw-mqtt-use-showcase-broker')?.value !== 'false',
         ingame_showcase_enabled: document.getElementById('hw-mqtt-ingame-showcase')?.value !== 'false',
+        ingame_save_to_sd: document.getElementById('hw-mqtt-ingame-save-sd')?.value === 'true',
+        ingame_override_existing: document.getElementById('hw-mqtt-ingame-override')?.value === 'true',
         ingame_cycle_mode: document.getElementById('hw-mqtt-cycle-mode')?.value || 'alternating',
         ingame_marquee_interval_sec: Math.max(5, parseInt(document.getElementById('hw-mqtt-marquee-interval')?.value, 10) || 45),
         card_style_source: document.getElementById('hw-mqtt-card-source')?.value || 'showcase_profile',
@@ -1361,6 +1363,17 @@ async function initSettings() {
     setVal('hw-mqtt-pass', mqtt.pass || '');
     setVal('hw-mqtt-use-showcase-broker', mqtt.use_showcase_broker !== false ? 'true' : 'false');
     setVal('hw-mqtt-ingame-showcase', mqtt.ingame_showcase_enabled !== false ? 'true' : 'false');
+    setVal('hw-mqtt-ingame-save-sd', mqtt.ingame_save_to_sd ? 'true' : 'false');
+    setVal('hw-mqtt-ingame-override', mqtt.ingame_override_existing ? 'true' : 'false');
+    const overrideSelEl = document.getElementById('hw-mqtt-ingame-override');
+    if (overrideSelEl && !overrideSelEl._boundAutoSave) {
+      overrideSelEl._boundAutoSave = true;
+      overrideSelEl.addEventListener('change', (ev) => {
+        if (ev.target.value === 'true') {
+          setVal('hw-mqtt-ingame-save-sd', 'true');
+        }
+      });
+    }
     setVal('hw-mqtt-cycle-mode', mqtt.ingame_cycle_mode || 'alternating');
     setVal('hw-mqtt-marquee-interval', mqtt.ingame_marquee_interval_sec ?? 45);
     setVal('hw-mqtt-card-source', mqtt.card_style_source || 'showcase_profile');

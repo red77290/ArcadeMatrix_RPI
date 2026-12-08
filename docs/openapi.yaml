@@ -1933,6 +1933,12 @@ components:
         ingame_showcase_enabled:
           type: boolean
           default: true
+        ingame_save_to_sd:
+          type: boolean
+          default: false
+        ingame_override_existing:
+          type: boolean
+          default: false
         ingame_cycle_mode:
           type: string
           enum: [once, alternating, loop]

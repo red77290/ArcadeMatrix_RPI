@@ -304,6 +304,12 @@ pub struct MqttConfig {
     pub use_showcase_broker: bool,
     /// Automatically prepare and present a Showcase sequence (Card + Panoramas + Gameplay Video) on `playing`.
     pub ingame_showcase_enabled: bool,
+    /// Persist completed live In-Game Showcase streams onto local storage (`showcase[_tate]/<system>/<rom>.dmdz`).
+    #[serde(default)]
+    pub ingame_save_to_sd: bool,
+    /// Smart Metadata Override: verify embedded `sig` (`if_none_match_sig`) on existing offline media and regenerate only when render settings changed.
+    #[serde(default)]
+    pub ingame_override_existing: bool,
     /// Cycle behavior once the Showcase sequence ends while still playing: `"alternating"`, `"loop"`, or `"once"`.
     pub ingame_cycle_mode: String,
     /// Marquee display duration (seconds) between Showcase cycles when `ingame_cycle_mode == "alternating"`.
@@ -653,6 +659,8 @@ impl Default for MqttConfig {
             allow_overlay: false,
             use_showcase_broker: true,
             ingame_showcase_enabled: true,
+            ingame_save_to_sd: false,
+            ingame_override_existing: false,
             ingame_cycle_mode: "alternating".to_string(),
             ingame_marquee_interval_sec: 45,
             card_style_source: "showcase_profile".to_string(),

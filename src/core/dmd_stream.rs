@@ -861,15 +861,138 @@ pub fn build_showcase_stream_url(
     url
 }
 
-/// Download and parse a Showcase stream (`DMDZ` v2 with automatic `DMDS` fallback) using the
-/// process-wide connection-pooled `stream_http_client()`.
-pub fn fetch_showcase_stream(
+pub const DMDZ_META_TAIL_READ_BYTES: usize = 384;
+pub const GIF_META_HEAD_READ_BYTES: usize = 1024;
+
+fn parse_sig_from_marker_slice(slice: &[u8]) -> Option<String> {
+    const PREFIX: &[u8] = b"DMDMETA:{";
+    const SIG_KEY: &[u8] = b"\"sig\":\"";
+    if slice.len() <= PREFIX.len() || !slice.starts_with(PREFIX) {
+        return None;
+    }
+    let scan_len = slice.len().min(1024);
+    let close_idx = slice[PREFIX.len()..scan_len]
+        .iter()
+        .position(|&b| b == b'}')
+        .map(|p| PREFIX.len() + p)?;
+    let obj_slice = &slice[(PREFIX.len() - 1)..=close_idx];
+    let key_pos = obj_slice
+        .windows(SIG_KEY.len())
+        .position(|w| w == SIG_KEY)?;
+    let val_slice = &obj_slice[(key_pos + SIG_KEY.len())..];
+    let quote_pos = val_slice.iter().position(|&b| b == b'"')?;
+    let raw_sig = &val_slice[..quote_pos];
+    if !(6..=24).contains(&raw_sig.len()) || !raw_sig.iter().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(
+        raw_sig
+            .iter()
+            .map(|b| (*b as char).to_ascii_lowercase())
+            .collect(),
+    )
+}
+
+/// Extract the canonical `sig` (`16-hex` render signature) from either:
+/// - a `.dmdz` `DMDM` EOF trailer (`[u16 0x0000] + "DMDMETA:{...}" + [u16 LE len] + "DMDM"`), or
+/// - a `.gif` `GIF89a` Comment Extension (`0x21 0xFE` multi-sub-block `"DMDMETA:{...}"`).
+pub fn extract_embedded_render_sig_bytes(buf: &[u8]) -> Option<String> {
+    const PREFIX: &[u8] = b"DMDMETA:{";
+    if buf.len() < 16 {
+        return None;
+    }
+
+    // 1. O(1) `.dmdz` `DMDM` EOF trailer check
+    if &buf[(buf.len() - 4)..] == b"DMDM" {
+        let marker_len = u16::from_le_bytes([buf[buf.len() - 6], buf[buf.len() - 5]]) as usize;
+        if marker_len > PREFIX.len() && marker_len <= 1024 && buf.len() >= marker_len + 6 {
+            let start = buf.len() - 6 - marker_len;
+            if let Some(sig) = parse_sig_from_marker_slice(&buf[start..(start + marker_len)]) {
+                return Some(sig);
+            }
+        }
+    }
+
+    // 2. Spec-compliant `GIF87a`/`GIF89a` `0x21 0xFE` Comment Extension multi-sub-block reassembly
+    if buf.len() >= 14 && (&buf[0..6] == b"GIF89a" || &buf[0..6] == b"GIF87a") {
+        let mut pos = 13usize;
+        if (buf[10] & 0x80) != 0 {
+            let gct_bytes = 3usize << ((buf[10] & 0x07) + 1);
+            pos = pos.saturating_add(gct_bytes);
+        }
+        while pos + 2 < buf.len() && buf[pos] == 0x21 {
+            let label = buf[pos + 1];
+            pos += 2;
+            let mut joined: Vec<u8> = if label == 0xFE {
+                Vec::with_capacity(256)
+            } else {
+                Vec::new()
+            };
+            while pos < buf.len() {
+                let sub_len = buf[pos] as usize;
+                pos += 1;
+                if sub_len == 0 {
+                    break;
+                }
+                if pos + sub_len > buf.len() {
+                    pos = buf.len();
+                    break;
+                }
+                if label == 0xFE && joined.len() < 512 {
+                    let take = sub_len.min(512 - joined.len());
+                    joined.extend_from_slice(&buf[pos..(pos + take)]);
+                }
+                pos += sub_len;
+            }
+            if label == 0xFE && joined.len() > PREFIX.len() {
+                if let Some(idx) = joined.windows(PREFIX.len()).position(|w| w == PREFIX) {
+                    if let Some(sig) = parse_sig_from_marker_slice(&joined[idx..]) {
+                        return Some(sig);
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Fallback contiguous scan
+    let idx = buf.windows(PREFIX.len()).position(|w| w == PREFIX)?;
+    parse_sig_from_marker_slice(&buf[idx..])
+}
+
+/// Read only the bounded tail (`384 B` for `.dmdz`) or head (`1,024 B` for `.gif`) of `path`
+/// and extract its embedded Showcase render signature (`sig`).
+pub fn extract_embedded_render_sig_file(path: &std::path::Path) -> Option<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let is_dmdz = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("dmdz"));
+    let mut buf = Vec::new();
+    if is_dmdz {
+        let len = file.metadata().ok()?.len();
+        let tail_start = len.saturating_sub(DMDZ_META_TAIL_READ_BYTES as u64);
+        file.seek(SeekFrom::Start(tail_start)).ok()?;
+        file.take(DMDZ_META_TAIL_READ_BYTES as u64)
+            .read_to_end(&mut buf)
+            .ok()?;
+    } else {
+        file.take(GIF_META_HEAD_READ_BYTES as u64)
+            .read_to_end(&mut buf)
+            .ok()?;
+    }
+    extract_embedded_render_sig_bytes(&buf)
+}
+
+/// Download and parse a Showcase stream (`DMDZ` v2 with automatic `DMDS` fallback) while also
+/// returning the raw wire bytes (including any trailing `DMDM` metadata trailer) for atomic local persistence.
+pub fn fetch_showcase_stream_with_raw(
     base_url: &str,
     raw_path: &str,
     client_id: Option<&str>,
     purge: bool,
     timeout: Option<Duration>,
-) -> Option<Arc<PreloadedDmdStream>> {
+) -> Option<(Arc<PreloadedDmdStream>, Vec<u8>)> {
     if base_url.trim().is_empty() || raw_path.trim().is_empty() {
         return None;
     }
@@ -884,7 +1007,20 @@ pub fn fetch_showcase_stream(
         return None;
     }
     let bytes = resp.bytes().ok()?;
-    parse_dmd_stream_compact(&bytes)
+    let parsed = parse_dmd_stream_compact(&bytes)?;
+    Some((parsed, bytes.to_vec()))
+}
+
+/// Download and parse a Showcase stream (`DMDZ` v2 with automatic `DMDS` fallback) using the
+/// process-wide connection-pooled `stream_http_client()`.
+pub fn fetch_showcase_stream(
+    base_url: &str,
+    raw_path: &str,
+    client_id: Option<&str>,
+    purge: bool,
+    timeout: Option<Duration>,
+) -> Option<Arc<PreloadedDmdStream>> {
+    fetch_showcase_stream_with_raw(base_url, raw_path, client_id, purge, timeout).map(|(s, _)| s)
 }
 
 /// Shared stateful zero-reallocation player for `PreloadedDmdStream` (`DMDZ` v2 & `DMDS`).
@@ -1394,5 +1530,66 @@ mod tests {
         // At +560ms total active time is 60ms -> frame 1
         player.advance(&stream, t0 + Duration::from_millis(560), false, None);
         assert_eq!(player.current_frame_index(), 1);
+    }
+
+    #[test]
+    fn test_extract_embedded_render_sig_dmdz_trailer_and_gif_comment_and_parse_compact() {
+        // 1. Valid 1-frame `DMDZ` v2 `FRAME_RAW` (`2x2`) followed by `[0x0000] + DMDMETA + [u16 len] + DMDM`
+        let mut raw = Vec::new();
+        raw.extend_from_slice(DMDZ_MAGIC);
+        raw.push(DMDZ_VERSION);
+        raw.push(15); // fps
+        raw.extend_from_slice(&2u16.to_le_bytes()); // w
+        raw.extend_from_slice(&2u16.to_le_bytes()); // h
+        raw.extend_from_slice(&1u16.to_le_bytes()); // total_frames
+        raw.extend_from_slice(&66u16.to_le_bytes()); // frame_dur_ms
+        raw.extend_from_slice(&30u16.to_le_bytes()); // keyframe_interval
+
+        let mut frame_payload = Vec::new();
+        frame_payload.push(FRAME_RAW);
+        for _ in 0..4 {
+            frame_payload.extend_from_slice(&0x07E0u16.to_le_bytes());
+        }
+        raw.extend_from_slice(&(frame_payload.len() as u16).to_le_bytes());
+        raw.extend_from_slice(&frame_payload);
+
+        // Append `DMDM` metadata trailer
+        let marker = b"DMDMETA:{\"v\":1,\"sig\":\"A1B2C3D4E5F60718\",\"w\":2,\"h\":2,\"fps\":15}";
+        raw.extend_from_slice(&0u16.to_le_bytes()); // 0-byte sentinel
+        raw.extend_from_slice(marker);
+        raw.extend_from_slice(&(marker.len() as u16).to_le_bytes());
+        raw.extend_from_slice(b"DMDM");
+
+        assert_eq!(
+            extract_embedded_render_sig_bytes(&raw).as_deref(),
+            Some("a1b2c3d4e5f60718")
+        );
+
+        let stream = parse_dmd_stream_compact(&raw).expect("DMDZ with DMDM trailer parses cleanly");
+        assert_eq!(stream.frame_count, 1);
+        assert!(stream.is_compressed_dmdz());
+
+        // 2. Multi-sub-block `GIF89a` `0x21 0xFE` Comment Extension split right inside `"sig"`
+        let mut gif = vec![
+            b'G', b'I', b'F', b'8', b'9', b'a', 0x80, 0x00, 0x20, 0x00, 0x80, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0xFF, 0xFF, 0xFF, 0x21, 0xFE,
+        ];
+        let p1 = b"DMDMETA:{\"v\":1,\"sig\":\"fedcba98";
+        let p2 = b"76543210\",\"w\":128,\"h\":32}";
+        gif.push(p1.len() as u8);
+        gif.extend_from_slice(p1);
+        gif.push(p2.len() as u8);
+        gif.extend_from_slice(p2);
+        gif.push(0x00);
+        gif.push(0x3B);
+
+        assert_eq!(
+            extract_embedded_render_sig_bytes(&gif).as_deref(),
+            Some("fedcba9876543210")
+        );
+
+        // Legacy GIF without `DMDMETA:` returns None
+        let legacy = b"GIF89a\x80\x00\x20\x00\x00\x00\x00;";
+        assert!(extract_embedded_render_sig_bytes(legacy).is_none());
     }
 }

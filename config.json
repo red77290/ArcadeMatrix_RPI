@@ -48,6 +48,8 @@
     "allow_overlay": false,
     "use_showcase_broker": true,
     "ingame_showcase_enabled": true,
+    "ingame_save_to_sd": false,
+    "ingame_override_existing": false,
     "ingame_cycle_mode": "alternating",
     "ingame_marquee_interval_sec": 45,
     "card_style_source": "showcase_profile",

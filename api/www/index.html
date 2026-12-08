@@ -697,6 +697,23 @@
                   </div>
                 </div>
 
+                <div class="form-grid" style="margin-top: 0.85rem;">
+                  <div class="form-group">
+                    <label><span data-i18n="fsync_save_to_sd">Save Streamed Media to MicroSD (.dmdz)</span> <span class="tooltip-icon" data-i18n-tooltip="tt_fsync_save_to_sd">?</span></label>
+                    <select id="hw-mqtt-ingame-save-sd" class="input">
+                      <option value="false" data-i18n="mqtt_opt_disabled">Disabled</option>
+                      <option value="true" data-i18n="mqtt_opt_enabled">Enabled</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label><span data-i18n="fsync_override_existing">Smart Override Existing SD Media</span> <span class="tooltip-icon" data-i18n-tooltip="tt_fsync_override_existing">?</span></label>
+                    <select id="hw-mqtt-ingame-override" class="input">
+                      <option value="false" data-i18n="mqtt_opt_disabled">Disabled</option>
+                      <option value="true" data-i18n="mqtt_opt_enabled">Enabled</option>
+                    </select>
+                  </div>
+                </div>
+
                 <div class="form-group" style="margin-top: 0.85rem;">
                   <label data-i18n="fsync_card_source">Card & Video Style Source</label>
                   <select id="hw-mqtt-card-source" class="input">

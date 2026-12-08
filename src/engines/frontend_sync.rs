@@ -335,6 +335,29 @@ pub fn build_ingame_queue_payload_with_fallback(
     height: u32,
     lang: &str,
 ) -> serde_json::Value {
+    build_ingame_queue_payload_with_sig(
+        mqtt_cfg,
+        system,
+        game,
+        fallback_title,
+        None,
+        width,
+        height,
+        lang,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_ingame_queue_payload_with_sig(
+    mqtt_cfg: &MqttConfig,
+    system: &str,
+    game: &str,
+    fallback_title: Option<&str>,
+    if_none_match_sig: Option<&str>,
+    width: u32,
+    height: u32,
+    lang: &str,
+) -> serde_json::Value {
     let systems: Vec<&str> = if system.trim().is_empty() {
         Vec::new()
     } else {
@@ -349,6 +372,12 @@ pub fn build_ingame_queue_payload_with_fallback(
         let fb = raw_fb.trim();
         if !fb.is_empty() && !fb.eq_ignore_ascii_case(clean_game) {
             obj.insert("fallback_query".to_string(), json!(fb));
+        }
+    }
+    if let Some(raw_sig) = if_none_match_sig {
+        let sig = raw_sig.trim();
+        if !sig.is_empty() {
+            obj.insert("if_none_match_sig".to_string(), json!(sig));
         }
     }
     obj.insert("mode".to_string(), json!("play_now"));
@@ -525,6 +554,102 @@ fn take_ready_signal(sync_client_id: &str, queue_id: &str) -> Option<String> {
     None
 }
 
+#[allow(clippy::too_many_arguments)]
+fn present_offline_showcase_media(
+    media: &crate::core::dmd_cache::OfflineShowcaseMedia,
+    config: &Config,
+    req_id: u64,
+    system: &str,
+    game: &str,
+    width: u32,
+    height: u32,
+    cycle_mode: InGameCycleMode,
+    launch_started: Instant,
+    offline_dwell_ms: u64,
+) -> bool {
+    let target_dwell = Duration::from_millis(offline_dwell_ms);
+    match media {
+        crate::core::dmd_cache::OfflineShowcaseMedia::Dmdz(dmdz_path) => {
+            let Ok(raw_bytes) = std::fs::read(dmdz_path) else {
+                return false;
+            };
+            let Some(stream) = crate::core::dmd_stream::parse_dmd_stream_compact(&raw_bytes) else {
+                return false;
+            };
+            drop(raw_bytes);
+            while launch_started.elapsed() < target_dwell {
+                if MQTT_REQUEST_ID.load(Ordering::Acquire) != req_id {
+                    drop(stream);
+                    crate::core::memory::trim_heap();
+                    return true;
+                }
+                let rem = target_dwell.saturating_sub(launch_started.elapsed());
+                std::thread::sleep(rem.min(Duration::from_millis(50)));
+            }
+            if MQTT_REQUEST_ID.load(Ordering::Acquire) != req_id {
+                drop(stream);
+                crate::core::memory::trim_heap();
+                return true;
+            }
+            info!(
+                "[FrontendSync] Offline lossless In-Game Showcase DMDZ ready for {}/{} -> {} ({} frames, {:?})",
+                system,
+                game,
+                dmdz_path.display(),
+                stream.frame_count,
+                cycle_mode
+            );
+            crate::core::matrix::reset_mock_distinct_crcs();
+            e2e_telemetry().lock().showcase_streams_loaded += 1;
+            config.set_ingame_showcase(Some(InGameShowcasePayload::from_stream(
+                req_id, stream, cycle_mode,
+            )));
+            true
+        }
+        crate::core::dmd_cache::OfflineShowcaseMedia::Gif(offline_gif_path) => {
+            let Some(frames) = crate::engines::gif::GifEngine::decode_gif_frames(
+                offline_gif_path,
+                width.max(1),
+                height.max(1),
+            ) else {
+                return false;
+            };
+            while launch_started.elapsed() < target_dwell {
+                if MQTT_REQUEST_ID.load(Ordering::Acquire) != req_id {
+                    drop(frames);
+                    crate::core::memory::trim_heap();
+                    return true;
+                }
+                let rem = target_dwell.saturating_sub(launch_started.elapsed());
+                std::thread::sleep(rem.min(Duration::from_millis(50)));
+            }
+            if MQTT_REQUEST_ID.load(Ordering::Acquire) != req_id {
+                drop(frames);
+                crate::core::memory::trim_heap();
+                return true;
+            }
+            info!(
+                "[FrontendSync] Offline In-Game Showcase RGB888 GIF ready for {}/{} -> {} ({} frames, {:?})",
+                system,
+                game,
+                offline_gif_path.display(),
+                frames.len(),
+                cycle_mode
+            );
+            crate::core::matrix::reset_mock_distinct_crcs();
+            e2e_telemetry().lock().showcase_streams_loaded += 1;
+            config.set_ingame_showcase(Some(InGameShowcasePayload::from_offline_gif(
+                req_id,
+                Arc::new(frames),
+                width.max(1),
+                height.max(1),
+                cycle_mode,
+            )));
+            true
+        }
+    }
+}
+
 fn spawn_ingame_showcase_request(
     config: Arc<Config>,
     dmd_cache: Arc<crate::core::dmd_cache::DmdCache>,
@@ -560,54 +685,49 @@ fn spawn_ingame_showcase_request(
             return;
         }
 
-        // 1. Offline-First Fast Path: check local `showcase[_tate]/<system>/<rom>.gif` (0 network calls,
-        //    works even when remote `showcase.enabled` is false or Wi-Fi is disconnected).
-        if let Some(offline_gif_path) =
-            dmd_cache.resolve_offline_showcase_gif_path(&system, &game, height > width)
-        {
-            if let Some(frames) = crate::engines::gif::GifEngine::decode_gif_frames(
-                &offline_gif_path,
-                width.max(1),
-                height.max(1),
-            ) {
-                let cycle_mode = parse_cycle_mode(&mqtt_cfg);
-                let target_dwell = Duration::from_millis(offline_dwell_ms);
-                while launch_started.elapsed() < target_dwell {
-                    if MQTT_REQUEST_ID.load(Ordering::Acquire) != req_id {
-                        drop(frames);
-                        crate::core::memory::trim_heap();
-                        return;
-                    }
-                    let rem = target_dwell.saturating_sub(launch_started.elapsed());
-                    std::thread::sleep(rem.min(Duration::from_millis(50)));
-                }
-                if MQTT_REQUEST_ID.load(Ordering::Acquire) != req_id {
-                    drop(frames);
-                    crate::core::memory::trim_heap();
-                    return;
-                }
-                info!(
-                    "[FrontendSync] Offline In-Game Showcase RGB888 GIF ready for {}/{} -> {} ({} frames, {:?})",
-                    system,
-                    game,
-                    offline_gif_path.display(),
-                    frames.len(),
-                    cycle_mode
-                );
-                crate::core::matrix::reset_mock_distinct_crcs();
-                e2e_telemetry().lock().showcase_streams_loaded += 1;
-                config.set_ingame_showcase(Some(InGameShowcasePayload::from_offline_gif(
+        let is_tate = height > width;
+        let cycle_mode = parse_cycle_mode(&mqtt_cfg);
+        let offline_media = dmd_cache.resolve_offline_showcase_media(&system, &game, is_tate);
+        let check_smart_override = mqtt_cfg.ingame_override_existing
+            && showcase_enabled
+            && !raw_server_url.trim().is_empty();
+
+        // 1. Offline-First Fast Path: play local `showcase[_tate]/<system>/<rom>.{dmdz,gif}` directly
+        //    (0 network calls) unless Smart Metadata Override is enabled with an active Showcase server.
+        if let Some(ref media) = offline_media {
+            if !check_smart_override
+                && present_offline_showcase_media(
+                    media,
+                    &config,
                     req_id,
-                    Arc::new(frames),
-                    width.max(1),
-                    height.max(1),
+                    &system,
+                    &game,
+                    width,
+                    height,
                     cycle_mode,
-                )));
+                    launch_started,
+                    offline_dwell_ms,
+                )
+            {
                 return;
             }
         }
 
         if !showcase_enabled || raw_server_url.trim().is_empty() {
+            if let Some(ref media) = offline_media {
+                let _ = present_offline_showcase_media(
+                    media,
+                    &config,
+                    req_id,
+                    &system,
+                    &game,
+                    width,
+                    height,
+                    cycle_mode,
+                    launch_started,
+                    offline_dwell_ms,
+                );
+            }
             return;
         }
         if MQTT_REQUEST_ID.load(Ordering::Acquire) != req_id {
@@ -616,6 +736,20 @@ fn spawn_ingame_showcase_request(
 
         let resolved_url = resolve_showcase_server_url(&raw_server_url);
         if resolved_url.is_empty() {
+            if let Some(ref media) = offline_media {
+                let _ = present_offline_showcase_media(
+                    media,
+                    &config,
+                    req_id,
+                    &system,
+                    &game,
+                    width,
+                    height,
+                    cycle_mode,
+                    launch_started,
+                    offline_dwell_ms,
+                );
+            }
             return;
         }
         let sync_client_id = format!(
@@ -624,6 +758,14 @@ fn spawn_ingame_showcase_request(
             width,
             height
         );
+
+        let existing_sig = if check_smart_override {
+            offline_media
+                .as_ref()
+                .and_then(|m| crate::core::dmd_stream::extract_embedded_render_sig_file(m.path()))
+        } else {
+            None
+        };
 
         // Arm `remote_sync_dirty` BEFORE the HTTP POST so even an immediate game exit (< 100 ms)
         // purges the server queue and terminates any spawned converter worker process.
@@ -650,15 +792,26 @@ fn spawn_ingame_showcase_request(
         } else {
             Some(fallback_title.as_str())
         };
-        let body = build_ingame_queue_payload_with_fallback(
-            &mqtt_cfg, &system, &game, fb_opt, width, height, &lang,
+        let body = build_ingame_queue_payload_with_sig(
+            &mqtt_cfg,
+            &system,
+            &game,
+            fb_opt,
+            existing_sig.as_deref(),
+            width,
+            height,
+            &lang,
         );
-        let cycle_mode = parse_cycle_mode(&mqtt_cfg);
 
         let api_client = crate::core::memory::api_http_client();
+        let req_timeout = if offline_media.is_some() {
+            Duration::from_millis(2000)
+        } else {
+            Duration::from_secs(4)
+        };
         let resp = match api_client
             .post(&enqueue_url)
-            .timeout(Duration::from_secs(4))
+            .timeout(req_timeout)
             .json(&body)
             .send()
         {
@@ -674,11 +827,39 @@ fn spawn_ingame_showcase_request(
                     system,
                     game
                 );
+                if let Some(ref media) = offline_media {
+                    let _ = present_offline_showcase_media(
+                        media,
+                        &config,
+                        req_id,
+                        &system,
+                        &game,
+                        width,
+                        height,
+                        cycle_mode,
+                        launch_started,
+                        offline_dwell_ms,
+                    );
+                }
                 return;
             }
             Err(e) => {
                 let _ = take_dirty_remote_sync_target(Some(req_id));
                 warn!("[FrontendSync] Showcase queue/async unreachable: {}", e);
+                if let Some(ref media) = offline_media {
+                    let _ = present_offline_showcase_media(
+                        media,
+                        &config,
+                        req_id,
+                        &system,
+                        &game,
+                        width,
+                        height,
+                        cycle_mode,
+                        launch_started,
+                        offline_dwell_ms,
+                    );
+                }
                 return;
             }
         };
@@ -692,21 +873,72 @@ fn spawn_ingame_showcase_request(
         let Ok(resp_json) = resp.json::<serde_json::Value>() else {
             return;
         };
+        let top_status = resp_json
+            .get("status")
+            .and_then(|s| s.as_str())
+            .unwrap_or("");
         let queue_item = resp_json.get("item").unwrap_or(&resp_json);
+        let initial_status = queue_item
+            .get("status")
+            .and_then(|s| s.as_str())
+            .unwrap_or("");
+
+        if top_status == "not_modified" || initial_status == "not_modified" {
+            let _ = take_dirty_remote_sync_target(Some(req_id));
+            if let Some(ref media) = offline_media {
+                info!(
+                    "[FrontendSync] Local Showcase media '{}' matches active signature ({:?}); playing locally (0 transcode).",
+                    media.path().display(),
+                    existing_sig
+                );
+                let _ = present_offline_showcase_media(
+                    media,
+                    &config,
+                    req_id,
+                    &system,
+                    &game,
+                    width,
+                    height,
+                    cycle_mode,
+                    launch_started,
+                    offline_dwell_ms,
+                );
+            }
+            return;
+        }
+
+        let mut server_target_relpath = queue_item
+            .get("target_relpath")
+            .or_else(|| resp_json.get("target_relpath"))
+            .and_then(|s| s.as_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+
         let queue_id = queue_item
             .get("queue_id")
             .and_then(|s| s.as_str())
             .unwrap_or("")
             .to_string();
         if queue_id.is_empty() {
+            let _ = take_dirty_remote_sync_target(Some(req_id));
+            if let Some(ref media) = offline_media {
+                let _ = present_offline_showcase_media(
+                    media,
+                    &config,
+                    req_id,
+                    &system,
+                    &game,
+                    width,
+                    height,
+                    cycle_mode,
+                    launch_started,
+                    offline_dwell_ms,
+                );
+            }
             return;
         }
 
         let mut ready_item_id: Option<String> = None;
-        let initial_status = queue_item
-            .get("status")
-            .and_then(|s| s.as_str())
-            .unwrap_or("");
         if initial_status == "ready" || initial_status == "playing" {
             ready_item_id = queue_item
                 .get("item_id")
@@ -715,6 +947,20 @@ fn spawn_ingame_showcase_request(
                 .map(|s| s.to_string());
         } else if initial_status == "error" {
             let _ = take_dirty_remote_sync_target(Some(req_id));
+            if let Some(ref media) = offline_media {
+                let _ = present_offline_showcase_media(
+                    media,
+                    &config,
+                    req_id,
+                    &system,
+                    &game,
+                    width,
+                    height,
+                    cycle_mode,
+                    launch_started,
+                    offline_dwell_ms,
+                );
+            }
             return;
         }
 
@@ -764,6 +1010,13 @@ fn spawn_ingame_showcase_request(
                             });
                             match matched {
                                 Some(it) => {
+                                    if server_target_relpath.is_none() {
+                                        server_target_relpath = it
+                                            .get("target_relpath")
+                                            .and_then(|s| s.as_str())
+                                            .filter(|s| !s.is_empty())
+                                            .map(|s| s.to_string());
+                                    }
                                     let st =
                                         it.get("status").and_then(|s| s.as_str()).unwrap_or("");
                                     if st == "ready" || st == "playing" {
@@ -783,6 +1036,20 @@ fn spawn_ingame_showcase_request(
                                             game,
                                             it.get("error_msg")
                                         );
+                                        if let Some(ref media) = offline_media {
+                                            let _ = present_offline_showcase_media(
+                                                media,
+                                                &config,
+                                                req_id,
+                                                &system,
+                                                &game,
+                                                width,
+                                                height,
+                                                cycle_mode,
+                                                launch_started,
+                                                offline_dwell_ms,
+                                            );
+                                        }
                                         return;
                                     }
                                 }
@@ -792,6 +1059,20 @@ fn spawn_ingame_showcase_request(
                                         "[FrontendSync] Showcase found no scraper match for {}/{} (fallback='{}'); keeping marquee.",
                                         system, game, fallback_title
                                     );
+                                    if let Some(ref media) = offline_media {
+                                        let _ = present_offline_showcase_media(
+                                            media,
+                                            &config,
+                                            req_id,
+                                            &system,
+                                            &game,
+                                            width,
+                                            height,
+                                            cycle_mode,
+                                            launch_started,
+                                            offline_dwell_ms,
+                                        );
+                                    }
                                     return;
                                 }
                             }
@@ -810,6 +1091,20 @@ fn spawn_ingame_showcase_request(
                 if let Some((srv, cid)) = take_dirty_remote_sync_target(Some(req_id)) {
                     delete_showcase_client_queue_async(srv, cid);
                 }
+                if let Some(ref media) = offline_media {
+                    let _ = present_offline_showcase_media(
+                        media,
+                        &config,
+                        req_id,
+                        &system,
+                        &game,
+                        width,
+                        height,
+                        cycle_mode,
+                        launch_started,
+                        offline_dwell_ms,
+                    );
+                }
             }
             return;
         };
@@ -820,7 +1115,7 @@ fn spawn_ingame_showcase_request(
         // Download compact lossless `DMDZ` v2 stream (`purge=false&codec=dmdz2`, with automatic
         // `DMDS` fallback) so alternating/loop cycles replay locally from RAM with 0 network load.
         let stream_path = format!("/api/v1/games/stream/{}.rgb565.stream", item_id);
-        let Some(stream) = crate::core::dmd_stream::fetch_showcase_stream(
+        let Some((stream, raw_bytes)) = crate::core::dmd_stream::fetch_showcase_stream_with_raw(
             &resolved_url,
             &stream_path,
             Some(&sync_client_id),
@@ -831,12 +1126,47 @@ fn spawn_ingame_showcase_request(
                 "[FrontendSync] Invalid or unreachable DMDZ/DMDS stream for item {}",
                 item_id
             );
+            if let Some(ref media) = offline_media {
+                let _ = present_offline_showcase_media(
+                    media,
+                    &config,
+                    req_id,
+                    &system,
+                    &game,
+                    width,
+                    height,
+                    cycle_mode,
+                    launch_started,
+                    offline_dwell_ms,
+                );
+            }
             return;
         };
 
         if MQTT_REQUEST_ID.load(Ordering::Acquire) != req_id {
             return;
         }
+
+        let should_persist_to_sd = mqtt_cfg.ingame_save_to_sd
+            || (mqtt_cfg.ingame_override_existing && offline_media.is_some());
+        if should_persist_to_sd && stream.is_compressed_dmdz() {
+            if let Some(saved_path) = dmd_cache.save_offline_showcase_dmdz_atomic(
+                &system,
+                &game,
+                is_tate,
+                server_target_relpath.as_deref(),
+                &raw_bytes,
+            ) {
+                info!(
+                    "[FrontendSync] Persisted lossless In-Game Showcase stream onto local storage: {}",
+                    saved_path.display()
+                );
+                if let Some((srv, cid)) = take_dirty_remote_sync_target(Some(req_id)) {
+                    delete_showcase_client_queue_async(srv, cid);
+                }
+            }
+        }
+        drop(raw_bytes);
 
         info!(
             "[FrontendSync] Late preemption ready for {}/{} ({} frames, {}, {} B, {:?})",
@@ -2850,6 +3180,108 @@ mod tests {
         assert!(snap_after_stop.ingame_showcase.is_none());
         assert!(snap_after_stop.sync_meta.is_none());
         assert_eq!(snap_after_stop.forced_mode, ForcedEngineMode::Marquee);
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_offline_dmdz_priority_atomic_save_and_if_none_match_sig_payload() {
+        use crate::core::dmd_cache::{DmdCache, OfflineShowcaseMedia};
+        use crate::core::dmd_stream::{
+            extract_embedded_render_sig_file, DMDZ_MAGIC, DMDZ_VERSION, FRAME_RAW,
+        };
+
+        let tmp_dir =
+            std::env::temp_dir().join(format!("am_rpi_dmdz_save_meta_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        let marquee_dir = tmp_dir.join("marquees");
+        let showcase_md_dir = tmp_dir.join("showcase").join("megadrive");
+        std::fs::create_dir_all(&marquee_dir).unwrap();
+        std::fs::create_dir_all(&showcase_md_dir).unwrap();
+
+        // Seed a legacy `.gif` sibling that must be superseded and cleaned up once `.dmdz` is saved
+        let legacy_gif_path = showcase_md_dir.join("sonic2.gif");
+        std::fs::write(&legacy_gif_path, b"GIF89a\x02\x00\x02\x00\x00\x00\x00;").unwrap();
+
+        let dmd_cache = DmdCache::new(&marquee_dir);
+        assert_eq!(
+            dmd_cache.resolve_offline_showcase_media("megadrive", "sonic2.md", false),
+            Some(OfflineShowcaseMedia::Gif(legacy_gif_path.clone()))
+        );
+
+        // Build valid 1-frame `DMDZ` v2 + `DMDM` metadata trailer
+        let mut raw_dmdz = Vec::new();
+        raw_dmdz.extend_from_slice(DMDZ_MAGIC);
+        raw_dmdz.push(DMDZ_VERSION);
+        raw_dmdz.push(15);
+        raw_dmdz.extend_from_slice(&2u16.to_le_bytes());
+        raw_dmdz.extend_from_slice(&2u16.to_le_bytes());
+        raw_dmdz.extend_from_slice(&1u16.to_le_bytes());
+        raw_dmdz.extend_from_slice(&66u16.to_le_bytes());
+        raw_dmdz.extend_from_slice(&30u16.to_le_bytes());
+        let mut frame = vec![FRAME_RAW];
+        for _ in 0..4 {
+            frame.extend_from_slice(&0xF800u16.to_le_bytes());
+        }
+        raw_dmdz.extend_from_slice(&(frame.len() as u16).to_le_bytes());
+        raw_dmdz.extend_from_slice(&frame);
+        let marker = b"DMDMETA:{\"v\":1,\"sig\":\"0123456789abcdef\",\"w\":2,\"h\":2}";
+        raw_dmdz.extend_from_slice(&0u16.to_le_bytes());
+        raw_dmdz.extend_from_slice(marker);
+        raw_dmdz.extend_from_slice(&(marker.len() as u16).to_le_bytes());
+        raw_dmdz.extend_from_slice(b"DMDM");
+
+        // Reject path traversal hint and atomically save canonical `.dmdz`
+        let saved = dmd_cache
+            .save_offline_showcase_dmdz_atomic(
+                "megadrive",
+                "sonic2.md",
+                false,
+                Some("showcase/../../etc/passwd.dmdz"),
+                &raw_dmdz,
+            )
+            .expect("atomic .dmdz save succeeds");
+        assert_eq!(saved, showcase_md_dir.join("sonic2.dmdz"));
+        assert!(saved.is_file());
+        assert!(
+            !legacy_gif_path.exists(),
+            "superseded legacy .gif sibling must be removed after atomic .dmdz commit"
+        );
+        assert_eq!(
+            dmd_cache.resolve_offline_showcase_media("megadrive", "sonic2.md", false),
+            Some(OfflineShowcaseMedia::Dmdz(saved.clone()))
+        );
+        assert_eq!(
+            extract_embedded_render_sig_file(&saved).as_deref(),
+            Some("0123456789abcdef")
+        );
+
+        // Verify `if_none_match_sig` serialization in queue request payload
+        let mqtt_cfg = MqttConfig::default();
+        let payload_with_sig = build_ingame_queue_payload_with_sig(
+            &mqtt_cfg,
+            "megadrive",
+            "sonic2.md",
+            Some("Sonic The Hedgehog 2"),
+            Some("0123456789abcdef"),
+            128,
+            32,
+            "fr",
+        );
+        assert_eq!(
+            payload_with_sig["if_none_match_sig"].as_str(),
+            Some("0123456789abcdef")
+        );
+        let payload_without_sig = build_ingame_queue_payload_with_fallback(
+            &mqtt_cfg,
+            "megadrive",
+            "sonic2.md",
+            None,
+            128,
+            32,
+            "fr",
+        );
+        assert!(payload_without_sig.get("if_none_match_sig").is_none());
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }

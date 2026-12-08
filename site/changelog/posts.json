@@ -1,7 +1,54 @@
 {
   "project": "rpi",
-  "latest_version": "v4.4.1",
+  "latest_version": "v4.4.2",
   "posts": [
+    {
+      "version": "v4.4.2",
+      "date": "2026-12-08",
+      "channel": "stable",
+      "tags": ["NEW", "PERF"],
+      "media": "changelog/media/rpi-agenda-celebration.svg",
+      "release_url": "https://github.com/red77290/ArcadeMatrix_RPI/releases/tag/v4.4.2",
+      "title": {
+        "en": "Live In-Game Showcase Stream Saving (.dmdz) & Smart DMDMETA Signature Override",
+        "fr": "Enregistrement Local des Flux Showcase Live (.dmdz) & Remplacement Intelligent par Métadonnées",
+        "es": "Guardado Local de Streams Showcase en Vivo (.dmdz) y Reemplazo Inteligente por Metadatos"
+      },
+      "summary": {
+        "en": "Persists live FrontendSync In-Game Showcase streams directly onto local storage in lossless 16-bit True-RGB565 (.dmdz) for instant PC-free replay, and verifies embedded DMDMETA render signatures to regenerate existing media only when card layout or video duration settings change.",
+        "fr": "Enregistre à la volée les flux In-Game Showcase streamés en FrontendSync sur le stockage local en True-RGB565 16 bits sans perte (.dmdz) pour une relecture instantanée sans PC, et vérifie les signatures DMDMETA embarquées pour ne régénérer les médias que si le format de carte ou la durée vidéo a changé.",
+        "es": "Guarda automáticamente en el almacenamiento local los streams In-Game Showcase de FrontendSync en True-RGB565 de 16 bits sin pérdida (.dmdz) para reproducción instantánea sin PC, y verifica las firmas DMDMETA incrustadas para regenerar medios solo cuando cambian el diseño o la duración de vídeo."
+      },
+      "before_after": {
+        "before": {
+          "en": "Offline Showcase playback required pre-exporting a batch pack on PC ahead of time, and changing card style or video duration meant manually re-exporting and copying files onto the Raspberry Pi.",
+          "fr": "La lecture Showcase hors-ligne nécessitait un export batch préalable sur PC, et changer le style de carte ou la durée vidéo imposait de ré-exporter et recopier manuellement les fichiers sur le Raspberry Pi.",
+          "es": "La reproducción Showcase sin PC requería ejecutar antes una exportación por lotes en PC, y cambiar el estilo de tarjeta o la duración de vídeo obligaba a reexportar y copiar archivos manualmente en la Raspberry Pi."
+        },
+        "after": {
+          "en": "Enable 'Save Streamed Media to MicroSD (.dmdz)' to build your offline 16-bit library automatically while playing, and enable 'Smart Override Existing SD Media' to keep up-to-date files in < 2 ms (not_modified) while seamlessly refreshing modified renders.",
+          "fr": "Activez « Enregistrer les flux sur MicroSD (.dmdz) » pour construire automatiquement votre bibliothèque 16 bits hors-ligne en jouant, et « Remplacement intelligent des médias SD » pour conserver les fichiers à jour en < 2 ms (not_modified) tout en régénérant ceux dont le rendu a changé.",
+          "es": "Activa «Guardar streams en MicroSD (.dmdz)» para crear automáticamente tu biblioteca de 16 bits mientras juegas, y «Reemplazo inteligente de medios SD» para conservar archivos vigentes en < 2 ms (not_modified) regenerando solo los que cambiaron."
+        }
+      },
+      "highlights": {
+        "en": [
+          "NEW — Lossless `.dmdz` Stream Persistence (`ingame_save_to_sd`): Atomically saves live `FrontendSync` Showcase streams to `showcase[_tate]/<system>/<rom>.dmdz` (`16-bit` True-RGB565), prioritizing `.dmdz` over `.gif` and cleaning up superseded `.gif` siblings.",
+          "NEW — Smart `DMDMETA` Signature Override (`ingame_override_existing`): Extracts `DMDM` EOF trailers (`.dmdz`) and `GIF89a` `0x21 0xFE` multi-sub-block comments (`.gif`), sending `if_none_match_sig` so unchanged media plays locally in `< 2 ms` (`not_modified`).",
+          "PERF — Fail-Safe Offline Fallback: Automatically falls back to local `.dmdz`/`.gif` playback within `2 s` if the Showcase server is offline or unreachable during an override check."
+        ],
+        "fr": [
+          "NEW — Sauvegarde `.dmdz` 16 Bits Sans Perte (`ingame_save_to_sd`) : Enregistre atomiquement les flux Showcase `FrontendSync` dans `showcase[_tate]/<system>/<rom>.dmdz` (True-RGB565), priorise `.dmdz` sur `.gif` et supprime les anciens `.gif` remplacés.",
+          "NEW — Override Intelligent par Signature `DMDMETA` (`ingame_override_existing`) : Extrait les trailers `DMDM` (`.dmdz`) et commentaires `GIF89a` `0x21 0xFE` (`.gif`) et envoie `if_none_match_sig` pour jouer localement en `< 2 ms` (`not_modified`) si rien n'a changé.",
+          "PERF — Fallback Hors-Ligne Fail-Safe : Bascule automatiquement sur le média `.dmdz`/`.gif` local en `<= 2 s` si le serveur Showcase est éteint lors de la vérification."
+        ],
+        "es": [
+          "NEW — Guardado `.dmdz` de 16 Bits Sin Pérdida (`ingame_save_to_sd`): Guarda atómicamente los streams Showcase de `FrontendSync` en `showcase[_tate]/<system>/<rom>.dmdz` (True-RGB565), priorizando `.dmdz` sobre `.gif` y limpiando `.gif` reemplazados.",
+          "NEW — Reemplazo Inteligente con Firma `DMDMETA` (`ingame_override_existing`): Extrae trailers `DMDM` (`.dmdz`) y comentarios `GIF89a` `0x21 0xFE` (`.gif`), enviando `if_none_match_sig` para reproducir localmente en `< 2 ms` (`not_modified`) cuando no hay cambios.",
+          "PERF — Respaldo Local Seguro: Recurre automáticamente al archivo `.dmdz`/`.gif` local en `<= 2 s` si el servidor Showcase está apagado o inaccesible."
+        ]
+      }
+    },
     {
       "version": "v4.4.1",
       "date": "2026-12-05",

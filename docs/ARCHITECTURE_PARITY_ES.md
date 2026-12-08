@@ -6,6 +6,16 @@ Este documento formaliza la paridad arquitectónica normativa y las garantías e
 
 ---
 
+## Índice
+
+- [1. Resumen Ejecutivo e Invariantes de Diseño](#1-resumen-ejecutivo-e-invariantes-de-diseño)
+- [2. Identidad de Intención y Máquina de Estados del Ciclo de Vida](#2-identidad-de-intención-y-máquina-de-estados-del-ciclo-de-vida)
+- [3. Frontera de Tiempo Real (Cero Asignaciones y Cero Mutex)](#3-frontera-de-tiempo-real-cero-asignaciones-y-cero-mutex)
+- [4. Diferencias Intencionales de Plataforma](#4-diferencias-intencionales-de-plataforma)
+- [5. Suite Automatizada de Verificación y Conformidad](#5-suite-automatizada-de-verificación-y-conformidad)
+
+---
+
 ## 1. Resumen Ejecutivo e Invariantes de Diseño
 
 Ambas plataformas se adhieren al modelo de ejecución **V1.6-FinalLocked**, imponiendo una separación estricta entre el **Plano de Control (Core 0 / Async Tokio)** y el **Plano de Renderizado en Tiempo Real (Core 1 / Hilo H-Core)**.

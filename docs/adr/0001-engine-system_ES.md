@@ -2,6 +2,15 @@
 
 # ADR 0001: arquitectura del sistema de Engines
 
+## Índice
+
+- [Status](#status)
+- [Context](#context)
+- [Decision](#decision)
+- [Consequences](#consequences)
+
+---
+
 ## Status
 Accepted
 

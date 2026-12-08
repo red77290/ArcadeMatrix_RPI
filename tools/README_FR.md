@@ -4,6 +4,13 @@
 
 Utilitaires côté PC/manuels pour ArcadeMatrix_RPi. Ce sont des outils compagnons autonomes (non compilés dans le daemon Rust) que vous exécutez séparément sur votre ordinateur ou sur votre console rétro (Recalbox / Batocera / RetroPie).
 
+## Sommaire
+
+- [`mugen_extractor/`](#mugen_extractor)
+- [`rpi_emulationstation_base_os_setup.sh` (et `recalbox_setup_mqtt.sh`)](#rpi_emulationstation_base_os_setupsh-et-recalbox_setup_mqttsh)
+
+---
+
 ## `mugen_extractor/`
 
 Convertit les fichiers de personnages MUGEN (`.sff`/`.air`) au format binaire de sprite `.fgt`

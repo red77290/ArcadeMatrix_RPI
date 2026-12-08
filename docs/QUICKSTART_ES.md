@@ -4,6 +4,17 @@
 
 Esta guía te ayudará a instalar y configurar ArcadeMatrix en tu Raspberry Pi.
 
+## Índice
+
+- [1. Instalación (recomendada)](#1-instalación-recomendada)
+- [2. Configuración Web y Actualizaciones OTA](#2-configuración-web-y-actualizaciones-ota)
+- [3. Añadir contenido (GIFs, sprites, fuentes)](#3-añadir-contenido-gifs-sprites-fuentes)
+- [4. Conexión de hardware](#4-conexión-de-hardware)
+- [5. Opcional: Conectar Recalbox / Batocera / RetroPie y Showcase en Juego](#5-opcional-conectar-recalbox--batocera--retropie-y-showcase-en-juego)
+- [6. Anexo: Uso de las Herramientas para PC y Consolas (`ArcadeMatrix-tools.zip`)](#6-anexo-uso-de-las-herramientas-para-pc-y-consolas-arcadematrix-toolszip)
+
+---
+
 ## 1. Instalación (recomendada)
 
 Proporcionamos una imagen precompilada lista para usar (`ArcadeMatrix_Release_aarch64.img.xz` para Pi 3/4/5/Zero 2 W o `armhf.img.xz` para Pi 1/2/Zero).

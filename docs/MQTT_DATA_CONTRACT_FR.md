@@ -8,6 +8,17 @@ Pour Home Assistant, des blueprints prêts à l'emploi existent : voir [HOME_ASS
 
 ---
 
+## Sommaire
+
+- [1. Topics et instantané retained](#1-topics-et-instantané-retained)
+- [2. Champs communs](#2-champs-communs)
+- [3. Types de page](#3-types-de-page)
+- [4. Limites](#4-limites)
+- [5. Versions et compatibilité](#5-versions-et-compatibilité)
+- [6. Messages](#6-messages)
+
+---
+
 ## 1. Topics et instantané retained
 
 - Un écran MQTT Data liste 1 à 6 **topics** (son seul réglage). Chaque topic est une page, affichée dans l'ordre des topics.

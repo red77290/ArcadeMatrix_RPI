@@ -2,6 +2,15 @@
 
 # ADR-0005: Backend Abstraction (Draft)
 
+## Table of Contents
+
+- [Status](#status)
+- [Context](#context)
+- [Proposed Decision](#proposed-decision)
+- [Consequences](#consequences)
+
+---
+
 ## Status
 Proposed (Future Phase)
 

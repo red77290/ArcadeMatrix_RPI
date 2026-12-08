@@ -8,6 +8,17 @@ For Home Assistant there are ready-made blueprints: see [HOME_ASSISTANT.md](HOME
 
 ---
 
+## Table of Contents
+
+- [1. Topics and the retained snapshot](#1-topics-and-the-retained-snapshot)
+- [2. Common fields](#2-common-fields)
+- [3. Page types](#3-page-types)
+- [4. Limits](#4-limits)
+- [5. Versioning and compatibility](#5-versioning-and-compatibility)
+- [6. Notices](#6-notices)
+
+---
+
 ## 1. Topics and the retained snapshot
 
 - An MQTT Data screen lists 1 to 6 **topics** (its only setting). Each topic is one page, shown in topic order.

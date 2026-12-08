@@ -4,6 +4,16 @@
 
 This Python script (`mugen_extractor.py`) is custom-designed to extract, optimize, and convert fighting game characters from the **MUGEN** engine to make them compatible with ArcadeMatrix's `FighterEngine` (both ESP32 C++ and Raspberry Pi Python versions).
 
+## Table of Contents
+
+- [What is it for?](#what-is-it-for)
+- [Prerequisites](#prerequisites)
+- [MUGEN Directory Structure](#mugen-directory-structure)
+- [How to use it (Interactive)](#how-to-use-it-interactive)
+- [Alternative: Manual Command Line](#alternative-manual-command-line)
+
+---
+
 ## What is it for?
 
 Fighting games (MUGEN in particular) handle sprites with complex color palettes (`.act`, `.sff`) and animation scripts (`.air`) that include variable delays between each frame, as well as collision boxes.

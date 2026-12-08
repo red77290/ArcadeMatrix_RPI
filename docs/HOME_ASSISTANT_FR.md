@@ -4,6 +4,14 @@
 
 Home Assistant peut alimenter les écrans **MQTT Data** du panneau grâce aux blueprints prêts à l'emploi de [`tools/home_assistant/blueprints/`](../tools/home_assistant/blueprints/). Ils publient des messages retained conformes au [contrat MQTT Data](MQTT_DATA_CONTRACT_FR.md).
 
+## Sommaire
+
+- [1. Prérequis](#1-prérequis)
+- [2. Les blueprints](#2-les-blueprints)
+- [3. Sur le panneau](#3-sur-le-panneau)
+
+---
+
 ## 1. Prérequis
 
 - Un broker MQTT joignable par Home Assistant et par le panneau (par exemple l'add-on **Mosquitto broker**) et l'intégration **MQTT** configurée dans Home Assistant.

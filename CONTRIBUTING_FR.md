@@ -6,6 +6,18 @@ Bienvenue dans ArcadeMatrix ! Que vous corrigiez des bugs, ajoutiez de nouvelles
 
 Ce document présente la philosophie, l'architecture et les conventions de code du projet afin de garantir une base de code robuste et maintenable à mesure que le projet grandit.
 
+## Sommaire
+
+- [Philosophie du projet](#philosophie-du-projet)
+- [Séparation des responsabilités : le Rendering Pipeline](#séparation-des-responsabilités--le-rendering-pipeline)
+- [Conventions de code](#conventions-de-code)
+- [L'architecture des moteurs (Registry / Descriptor / Factory)](#larchitecture-des-moteurs-registry--descriptor--factory)
+- [Ajouter un nouveau moteur](#ajouter-un-nouveau-moteur)
+- [Ajouter un nouveau Renderer](#ajouter-un-nouveau-renderer)
+- [Architecture Decision Records (ADR)](#architecture-decision-records-adr)
+
+---
+
 ## Philosophie du projet
 
 Le projet ArcadeMatrix est divisé en trois phases d'évolution distinctes :

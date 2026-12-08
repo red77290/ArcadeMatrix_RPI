@@ -2,6 +2,15 @@
 
 # ADR-0004: Separation of Rendering Responsibilities
 
+## Table of Contents
+
+- [Status](#status)
+- [Context](#context)
+- [Decision](#decision)
+- [Consequences](#consequences)
+
+---
+
 ## Status
 Accepted
 

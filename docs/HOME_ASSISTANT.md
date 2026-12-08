@@ -4,6 +4,14 @@
 
 Home Assistant can feed the sign's **MQTT Data** screens with ready-made blueprints in [`tools/home_assistant/blueprints/`](../tools/home_assistant/blueprints/). They publish retained messages that follow the [MQTT Data contract](MQTT_DATA_CONTRACT.md).
 
+## Table of Contents
+
+- [1. Prerequisites](#1-prerequisites)
+- [2. The blueprints](#2-the-blueprints)
+- [3. On the sign](#3-on-the-sign)
+
+---
+
 ## 1. Prerequisites
 
 - An MQTT broker reachable by Home Assistant and the sign (for example the **Mosquitto broker** add-on) and the **MQTT** integration set up in Home Assistant.

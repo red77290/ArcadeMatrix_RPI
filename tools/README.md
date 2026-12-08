@@ -4,6 +4,13 @@
 
 PC/manual-side utilities for ArcadeMatrix_RPi. These are standalone companion tools (not compiled into the Rust daemon) that you run separately on your computer or on your retro console (Recalbox / Batocera / RetroPie).
 
+## Table of Contents
+
+- [`mugen_extractor/`](#mugen_extractor)
+- [`rpi_emulationstation_base_os_setup.sh` (and `recalbox_setup_mqtt.sh`)](#rpi_emulationstation_base_os_setupsh-and-recalbox_setup_mqttsh)
+
+---
+
 ## `mugen_extractor/`
 
 Converts MUGEN fighting-game character files (`.sff`/`.air`) into the `.fgt` binary sprite format

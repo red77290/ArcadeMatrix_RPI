@@ -6,6 +6,15 @@ This guide is intended for developers setting up a **local development environme
 
 ---
 
+## Table of Contents
+
+- [1. System Requirements](#1-system-requirements)
+- [2. Compiling and Running Locally (Dev / Mock Matrix)](#2-compiling-and-running-locally-dev--mock-matrix)
+- [3. Running the Test Suite](#3-running-the-test-suite)
+- [4. Cross-Compilation & Raspberry Pi Deployment](#4-cross-compilation--raspberry-pi-deployment)
+
+---
+
 ## 1. System Requirements
 
 - **Rust Toolchain (1.75+)**: Installable via `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`

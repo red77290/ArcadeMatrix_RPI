@@ -2,6 +2,15 @@
 
 # ADR-0005: abstracción del backend (borrador)
 
+## Índice
+
+- [Status](#status)
+- [Context](#context)
+- [Proposed Decision](#proposed-decision)
+- [Consequences](#consequences)
+
+---
+
 ## Status
 Proposed (Future Phase)
 

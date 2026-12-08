@@ -8,6 +8,21 @@ Le système de configuration repose exclusivement sur un unique fichier `config.
 
 ---
 
+## Sommaire
+
+- [1. Structure globale](#1-structure-globale)
+- [2. Le bloc `"matrix"` (pilote matériel)](#2-le-bloc-matrix-pilote-matériel)
+- [3. Le bloc `"wifi"`](#3-le-bloc-wifi)
+- [4. Le bloc `"system"` (environnement et veille)](#4-le-bloc-system-environnement-et-veille)
+- [5. Le bloc `"mqtt"` (marquees Recalbox / Batocera / RetroPie & Showcase en Jeu)](#5-le-bloc-mqtt-marquees-recalbox--batocera--retropie--showcase-en-jeu)
+- [5b. Le bloc `"data_mqtt"` (broker MQTT Data)](#5b-le-bloc-data_mqtt-broker-mqtt-data)
+- [6. Sécurité de l'API (`api_auth_enabled` / `api_token`)](#6-sécurité-de-lapi-api_auth_enabled--api_token)
+- [7. Moteurs : `"instances"` & `"rotation"`](#7-moteurs--instances--rotation)
+- [8. Validation autoréparatrice](#8-validation-autoréparatrice)
+- [9. Configurations des moteurs](#9-configurations-des-moteurs)
+
+---
+
 ## 1. Structure globale
 
 ```json

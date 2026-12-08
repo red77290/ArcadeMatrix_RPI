@@ -6,6 +6,17 @@ This document explains the purpose, prerequisites and usage of every script in
 the `scripts/` directory. They help you **build**, **deploy**, **image**,
 **diagnose** and **validate** ArcadeMatrix_RPi across platforms.
 
+## Table of Contents
+
+- [Prerequisites](#prerequisites)
+- [🛠 Build](#-build)
+- [🚀 Deploy](#-deploy)
+- [💿 SD Image Building](#-sd-image-building)
+- [🩺 Runtime / On-Pi](#-runtime--on-pi)
+- [✅ Tooling & Validation](#-tooling--validation)
+
+---
+
 ## Prerequisites
 
 ### 1. Docker

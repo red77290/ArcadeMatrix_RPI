@@ -471,6 +471,280 @@ class TestCompanionSyncUniversalDecoder(unittest.TestCase):
         self.assertEqual(res_gng[0]["raw"], 88400)
         self.assertEqual(res_gng[0]["tag"], "ART")
 
+    def test_11_mister_nvm_and_neogeo_sav_discovery_and_live_osd_celebration_no_duplicate(self):
+        import threading
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mister_root = os.path.join(tmpdir, "media", "fat")
+            nvram_dir = os.path.join(mister_root, "config", "nvram")
+            neogeo_dir = os.path.join(mister_root, "saves", "NEOGEO")
+            arcade_dir = os.path.join(mister_root, "_Arcade")
+            os.makedirs(nvram_dir, exist_ok=True)
+            os.makedirs(neogeo_dir, exist_ok=True)
+            os.makedirs(arcade_dir, exist_ok=True)
+
+            mra_path = os.path.join(arcade_dir, "Street Fighter II (World 910522).mra")
+            with open(mra_path, "w", encoding="utf-8") as mf:
+                mf.write("<misterromdescription><setname>sf2</setname><rbf>jtcps1</rbf></misterromdescription>\n")
+
+            nvm_path = os.path.join(nvram_dir, "Street Fighter II (World 910522).nvm")
+
+            def write_sf2_nvm(top_score, top_tag):
+                buf = bytearray()
+                for sc, tg in [
+                    (top_score, top_tag),
+                    (50000, b"RYU"),
+                    (40000, b"KEN"),
+                    (30000, b"GUI"),
+                    (25000, b"CHU"),
+                    (20000, b"ZAN"),
+                ]:
+                    buf.extend(_pack_bcd_be(sc, 4))
+                    buf.extend(tg)
+                    buf.append(0x20)
+                buf.extend(_pack_bcd_be(top_score, 4))
+                with open(nvm_path, "wb") as f:
+                    f.write(buf)
+
+            write_sf2_nvm(55000, b"CPU")
+
+            # Also verify Neo-Geo `.sav` discovery where MRA/ROM stem differs from `<setname>`
+            logical_nv = bytearray(b"\xff" * 8192)
+            for idx, (sc, tg) in enumerate([(990400, b"RED"), (510000, b"SNK"), (300000, b"MAR")]):
+                pos = 1024 + idx * 8
+                logical_nv[pos : pos + 4] = _pack_bcd_be(sc, 4)
+                logical_nv[pos + 4 : pos + 7] = tg
+                logical_nv[pos + 7] = 0x20
+            sav_path = os.path.join(neogeo_dir, "Metal Slug X - Super Vehicle-001.sav")
+            with open(sav_path, "wb") as sf:
+                sf.write(cs._swap16_bytes(bytes(logical_nv)))
+
+            capture_path = os.path.join(tmpdir, "mqtt_events.jsonl")
+            baseline_path = os.path.join(tmpdir, "baseline.json")
+            pid_path = os.path.join(tmpdir, "watcher.pid")
+
+            env_keys = {
+                "AM_MISTER_ROOT": mister_root,
+                "AM_SAVE_ROOTS": os.path.join(tmpdir, "empty_saves"),
+                "AM_SYSTEM_CONF_FILE": os.path.join(tmpdir, "empty.conf"),
+                "AM_MQTT_CAPTURE_FILE": capture_path,
+                "AM_MQTT_CAPTURE_ONLY": "1",
+                "AM_SKIP_HTTP_RESOLVE": "1",
+                "AM_BASELINE_FILE": baseline_path,
+                "AM_WATCHER_PID_FILE": pid_path,
+                "AM_RA_CONF_FILE": os.path.join(tmpdir, "empty_ra.conf"),
+                "AM_RA_CACHE_FILE": os.path.join(tmpdir, "empty_ra_cache.json"),
+                "AM_RCHEEVOS_LOG_FILE": os.path.join(tmpdir, "empty_ra.log"),
+            }
+            saved_env = {k: os.environ.get(k) for k in env_keys}
+            try:
+                os.environ.update(env_keys)
+
+                neo_scores = cs.extract_hiscores(
+                    "mslugx",
+                    rom_path=os.path.join(arcade_dir, "Metal Slug X - Super Vehicle-001.mra"),
+                    system="neogeo",
+                )
+                self.assertGreaterEqual(len(neo_scores), 3)
+                self.assertEqual(neo_scores[0]["raw"], 990400)
+                self.assertEqual(neo_scores[0]["tag"], "RED")
+
+                watcher_thread = threading.Thread(
+                    target=cs.handle_start,
+                    kwargs={
+                        "dmd_host": "127.0.0.1",
+                        "topic": "system/playing/mister",
+                        "system": "cps1",
+                        "game": "sf2",
+                        "rom_path": mra_path,
+                        "watch": True,
+                        "delay_sec": 0.0,
+                    },
+                    daemon=True,
+                )
+                watcher_thread.start()
+
+                # Wait for watcher PID file + initial sync_meta
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline and not os.path.isfile(pid_path):
+                    time.sleep(0.02)
+                self.assertTrue(os.path.isfile(pid_path))
+
+                # Simulate MiSTer MENU_SAVE_CHECK flushing `.nvm` when player opens OSD mid-game
+                time.sleep(0.08)
+                write_sf2_nvm(820000, b"RED")
+                st_cur = os.stat(nvm_path)
+                os.utime(nvm_path, ns=(st_cur.st_atime_ns, st_cur.st_mtime_ns + 50_000_000))
+
+                live_celeb = None
+                deadline = time.monotonic() + 2.5
+                while time.monotonic() < deadline:
+                    if os.path.isfile(capture_path):
+                        with open(capture_path, "r", encoding="utf-8") as cf:
+                            evts = [json.loads(line) for line in cf if line.strip()]
+                        for ev in evts:
+                            if ev.get("status") == "celebrate" and ev.get("kind") == "highscore":
+                                live_celeb = ev
+                                break
+                    if live_celeb:
+                        break
+                    time.sleep(0.05)
+
+                self.assertIsNotNone(live_celeb, "Expected live OSD .nvm high-score celebration!")
+                self.assertEqual(live_celeb["score"], "820,000")
+                self.assertEqual(live_celeb["tag"], "RED")
+                self.assertEqual(live_celeb["rank"], 1)
+
+                # Stop watcher via os.remove(pid_file) (same thread-safe stop inside single process)
+                if os.path.isfile(pid_path):
+                    os.remove(pid_path)
+                watcher_thread.join(timeout=1.5)
+
+                # Now run handle_stop: must NOT double-celebrate the already-celebrated 820,000 record!
+                dup_celeb = cs.handle_stop(
+                    dmd_host="127.0.0.1",
+                    topic="system/playing/mister",
+                    system="cps1",
+                    game="sf2",
+                    rom_path=mra_path,
+                    delay_sec=0.0,
+                )
+                self.assertIsNone(dup_celeb, "handle_stop must not duplicate an already-celebrated OSD record!")
+            finally:
+                for k, v in saved_env.items():
+                    if v is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = v
+
+    def test_12_mister_retroachievements_cfg_readonly_and_odelot_unlock_parser(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mister_root = os.path.join(tmpdir, "media", "fat")
+            os.makedirs(mister_root, exist_ok=True)
+            ra_cfg_path = os.path.join(mister_root, "retroachievements.cfg")
+            orig_cfg_text = "username=MiSTerChamp\ntoken=tok_fpga_99\nhardcore=1\ndebug=0\n"
+            with open(ra_cfg_path, "w", encoding="utf-8") as f:
+                f.write(orig_cfg_text)
+
+            old_root = os.environ.get("AM_MISTER_ROOT")
+            old_ra = os.environ.get("AM_RA_CONF_FILE")
+            try:
+                os.environ["AM_MISTER_ROOT"] = mister_root
+                os.environ["AM_RA_CONF_FILE"] = os.path.join(tmpdir, "none.conf")
+                parsed_cfg = cs.read_ra_config(prefs={}, system="snes")
+                self.assertTrue(parsed_cfg["enabled"])
+                self.assertEqual(parsed_cfg["username"], "MiSTerChamp")
+                self.assertEqual(parsed_cfg["token"], "tok_fpga_99")
+                self.assertTrue(parsed_cfg["hardcore"])
+                # Real-time FPGA guardrail: debug=0 must NEVER be modified!
+                with open(ra_cfg_path, "r", encoding="utf-8") as rf:
+                    self.assertEqual(rf.read(), orig_cfg_text)
+            finally:
+                if old_root is None:
+                    os.environ.pop("AM_MISTER_ROOT", None)
+                else:
+                    os.environ["AM_MISTER_ROOT"] = old_root
+                if old_ra is None:
+                    os.environ.pop("AM_RA_CONF_FILE", None)
+                else:
+                    os.environ["AM_RA_CONF_FILE"] = old_ra
+
+        # odelot/Main_MiSTer achievements.cpp unlock format + RetroArch non-regression
+        ev_mister = cs.parse_rcheevos_unlock_line(
+            "RA: *** ACHIEVEMENT TRIGGERED: [54321] Dragon Coin Collector \u2014 Collect all 5 Dragon Coins ***",
+            system="snes",
+            game="smw",
+            default_hardcore=True,
+        )
+        self.assertIsNotNone(ev_mister)
+        self.assertEqual(ev_mister["title"], "Dragon Coin Collector")
+        self.assertTrue(ev_mister["hardcore"])
+
+        ev_ra = cs.parse_rcheevos_unlock_line(
+            '[RCHEEVOS]: Awarded achievement 12345: "Hero of Hyrule" (25 points, hardcore)',
+            system="snes",
+            game="alttp",
+            default_hardcore=False,
+        )
+        self.assertIsNotNone(ev_ra)
+        self.assertEqual(ev_ra["title"], "Hero of Hyrule")
+        self.assertEqual(ev_ra["points"], 25)
+        self.assertTrue(ev_ra["hardcore"])
+
+    def test_13_mister_core_taxonomy_ini_patcher_and_user_startup_unit_matrix(self):
+        daemon_candidates = [
+            os.path.join(REPO_ROOT, "tools", "recalbox_daemon", "arcadematrix_daemon.py"),
+            os.path.join(REPO_ROOT, "tools", "arcadematrix_daemon.py"),
+        ]
+        daemon_path = next(p for p in daemon_candidates if os.path.isfile(p))
+        d_spec = importlib.util.spec_from_file_location("arcadematrix_daemon_test", daemon_path)
+        dm = importlib.util.module_from_spec(d_spec)
+        d_spec.loader.exec_module(dm)
+
+        # 1. Canonical MiSTer system & multi-system extension mapping
+        cases = [
+            ("jtcps1", "1941", "_Arcade/1941.mra", False, "cps1"),
+            ("jtcps15", "punisher", "_Arcade/Punisher.mra", False, "cps2"),
+            ("jtcps2", "ssf2t", "_Arcade/Super SF2 Turbo.mra", False, "cps2"),
+            ("cps3", "sfiii3", "_Arcade/SF3 Third Strike.mra", False, "cps3"),
+            ("neogeo", "mslugx", "_Arcade/Metal Slug X.mra", False, "neogeo"),
+            ("jt1942", "1942", "_Arcade/1942.mra", False, "mame"),
+            ("NEOGEO", "NEOGEO", "games/NEOGEO/Metal Slug.neo", False, "neogeo"),
+            ("NEOGEO", "NEOGEO", "games/NEOGEO-CD/Metal Slug.chd", False, "neogeocd"),
+            ("SNES", "SNES", "games/SNES/Super Mario World.sfc", False, "snes"),
+            ("NES", "NES", "games/NES/Zelda no Densetsu.fds", False, "fds"),
+            ("NES", "NES", "games/NES/Contra.nes", False, "nes"),
+            ("Genesis", "Genesis", "games/Genesis/Sonic 2.md", False, "megadrive"),
+            ("MegaCD", "MegaCD", "games/MegaCD/Snatcher.chd", False, "segacd"),
+            ("S32X", "S32X", "games/S32X/Knuckles Chaotix.32x", False, "sega32x"),
+            ("SMS", "SMS", "games/SMS/Alex Kidd.sms", False, "mastersystem"),
+            ("SMS", "SMS", "games/SMS/Shinobi.gg", False, "gamegear"),
+            ("SMS", "SMS", "games/SG1000/Girl's Garden.sg", False, "sg1000"),
+            ("TGFX16", "TGFX16", "games/TGFX16/Blazing Lazers.pce", False, "pcengine"),
+            ("TGFX16", "TGFX16", "games/TGFX16-CD/Rondo of Blood.chd", False, "pcenginecd"),
+            ("TGFX16", "TGFX16", "games/TGFX16/Ghouls'n Ghosts.sgx", False, "supergrafx"),
+            ("GAMEBOY", "GAMEBOY", "games/GAMEBOY/Tetris.gb", False, "gb"),
+            ("GAMEBOY", "GAMEBOY", "games/GAMEBOY/Shantae.gbc", False, "gbc"),
+            ("Atari7800", "Atari7800", "games/Atari7800/Food Fight.a78", False, "atari7800"),
+            ("Atari7800", "Atari7800", "games/Atari2600/Pitfall.a26", False, "atari2600"),
+            ("WonderSwan", "WonderSwan", "games/WonderSwan/Gunpey.ws", False, "wonderswan"),
+            ("WonderSwan", "WonderSwan", "games/WonderSwan/Final Fantasy.wsc", False, "wonderswancolor"),
+            ("Minimig", "Minimig", "games/Amiga/Turrican2.adf", False, "amiga"),
+            ("AO486", "AO486", "games/AO486/Doom.vhd", False, "pc"),
+            ("MENU", "MENU", "/media/fat/_Arcade", True, "arcade"),
+            ("MENU", "MENU", "/media/fat/_Console", True, "console"),
+            ("MENU", "MENU", "/media/fat/_Computer", True, "pc"),
+            ("MENU", "MENU", "/media/fat/_Favorites", True, "favorites"),
+            ("MENU", "MENU", "/media/fat/_Arcade/_1 Capcom", True, "capcom"),
+        ]
+        for rbf, core, path, is_d, expected in cases:
+            got = dm.resolve_mister_system(rbf=rbf, corename=core, path=path, is_dir=is_d)
+            self.assertEqual(got, expected, f"Mismatch for ({rbf}, {core}, {path}, dir={is_d})")
+
+        # 2. Surgical MiSTer.ini patcher (missing, commented, explicit=0, CRLF, already=1)
+        ini_empty, ch0 = dm.patch_mister_ini_text("")
+        self.assertTrue(ch0)
+        self.assertEqual(ini_empty, "[MiSTer]\nlog_file_entry=1\n")
+
+        sample_ini = "[MiSTer]\r\nvga_scaler=1\r\n;log_file_entry=0\r\n\r\n[SNES]\r\nvideo_mode=8\r\n"
+        patched_ini, ch1 = dm.patch_mister_ini_text(sample_ini)
+        self.assertTrue(ch1)
+        self.assertIn("log_file_entry=1\r\n", patched_ini)
+        self.assertIn("vga_scaler=1\r\n", patched_ini)
+        self.assertIn("[SNES]\r\nvideo_mode=8\r\n", patched_ini)
+        patched_again, ch2 = dm.patch_mister_ini_text(patched_ini)
+        self.assertFalse(ch2)
+        self.assertEqual(patched_again, patched_ini)
+
+        # 3. Idempotent user-startup.sh patcher preserving tty2oled & Zaparoo
+        orig_startup = "#!/bin/sh\n/media/fat/tty2oled/S60tty2oled start\n/media/fat/Scripts/.zaparoo/zaparoo.sh &\n"
+        st1 = dm.patch_mister_user_startup_text(orig_startup)
+        self.assertIn("tty2oled", st1)
+        self.assertIn("zaparoo.sh", st1)
+        self.assertEqual(st1.count("# >>> ArcadeMatrix Sync >>>"), 1)
+        st2 = dm.patch_mister_user_startup_text(st1)
+        self.assertEqual(st1, st2)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

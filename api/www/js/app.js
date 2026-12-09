@@ -856,6 +856,9 @@ function initNetworkSettings() {
         } else if (osVal === 'batocera') {
           if (userInput) userInput.placeholder = 'root';
           if (passInput) passInput.placeholder = 'linux';
+        } else if (osVal === 'mister') {
+          if (userInput) userInput.placeholder = 'root';
+          if (passInput) passInput.placeholder = '1';
         } else {
           if (userInput) userInput.placeholder = 'root';
           if (passInput) passInput.placeholder = 'recalboxroot';

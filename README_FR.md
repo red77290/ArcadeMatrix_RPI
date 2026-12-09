@@ -36,7 +36,7 @@ Implémentation **Rust** d'**ArcadeMatrix** pour **Raspberry Pi** (Pi Zero / 1 /
 | :--- | :--- | :--- |
 | **Image 64-bits (`aarch64`)** | Raspberry Pi 3, 4, 5*, Zero 2 W | [⬇️ Télécharger Image 64-bits](https://github.com/red77290/ArcadeMatrix_RPI/releases/latest/download/ArcadeMatrix_Release_aarch64.img.xz) |
 | **Image 32-bits (`armhf`)** | Raspberry Pi 1, 2, Zero (et tous modèles) | [⬇️ Télécharger Image 32-bits](https://github.com/red77290/ArcadeMatrix_RPI/releases/latest/download/ArcadeMatrix_Release_armhf.img.xz) |
-| **Outils Compagnons (`ArcadeMatrix-tools.zip`)** | Sync Recalbox/Batocera/RetroPie, extracteur MUGEN & Home Assistant | [⬇️ Télécharger les Outils](https://github.com/red77290/ArcadeMatrix_RPI/releases/latest/download/ArcadeMatrix-tools.zip) |
+| **Outils Compagnons (`ArcadeMatrix-tools.zip`)** | Sync Recalbox/Batocera/RetroPie/MiSTer FPGA, extracteur MUGEN & Home Assistant | [⬇️ Télécharger les Outils](https://github.com/red77290/ArcadeMatrix_RPI/releases/latest/download/ArcadeMatrix-tools.zip) |
 
 > [!NOTE]
 > **Carte MicroSD `16 Go` réel minimum (`>= 15,1 Go`) — `32 Go` fortement recommandé.** *(⚠️ Sur Raspberry Pi 5, `rpi-rgb-led-matrix` ne gère pas le GPIO natif RP1 : une carte adaptatrice active Pi 5 est nécessaire — voir [Matériel & Wi-Fi](docs/HARDWARE_AND_WIFI_FR.md)).*
@@ -79,10 +79,10 @@ Implémentation **Rust** d'**ArcadeMatrix** pour **Raspberry Pi** (Pi Zero / 1 /
 | **Anime Showcase**<br>`anime_showcase` | <img src="docs/assets/engines/engine_animeshowcase.png" width="240" alt="Moteur Anime Showcase"> | Vitrine anime et manga propulsée par AniList/Jikan/Kitsu avec couvertures, synopsis traduits et extraits vidéo RGB565 à 30 FPS.<br>✨ **Via l'app compagnon [dmd_media_showcase](https://github.com/red77290/dmd_media_showcase)** sur le réseau local (`.exe` Windows / `.dmg` macOS / Linux / Docker — **0 config**, lancez et ça tourne). |
 | **Lecteur GIF Animés**<br>`gifs` | <img src="docs/assets/engines/engine_gif.png" width="240" alt="Moteur GIF"> | Lecture fluide à 60 FPS d'animations rétro et de playlists locales ou réseau avec accélération de présentation par tranches de lignes zéro-copie. |
 | **Bandeau Défilant Marquee**<br>`message` | <img src="docs/assets/engines/engine_message.png" width="240" alt="Moteur Message"> | Enseignes matricielles personnalisables avec typographie ambrée lumineuse, multiples directions de défilement et déclencheurs API REST. |
-| **Marquee Borne d'Arcade**<br>`marquee` | <img src="docs/assets/engines/engine_marquee.png" width="240" alt="Moteur Marquee"> | Affichage des marquees de jeux d'arcade officiels via intégration Pixelcade pour configurations Batocera, Recalbox et RetroPie. |
+| **Marquee Borne d'Arcade**<br>`marquee` | <img src="docs/assets/engines/engine_marquee.png" width="240" alt="Moteur Marquee"> | Affichage des marquees de jeux d'arcade officiels via intégration Pixelcade pour configurations Batocera, Recalbox, RetroPie et MiSTer FPGA. |
 | **Calendrier & Date**<br>`date` | <img src="docs/assets/engines/engine_date.png" width="240" alt="Moteur Date"> | Grande date au style arcade avec ombres portées 3D Capcom/Nintendo, support multilingue (FR, EN, ES) et synchronisation NTP. |
 | **Agenda Intelligent (iCal / .ics)**<br>`agenda` | <img src="docs/assets/engines/engine_agenda.png" width="240" alt="Moteur Agenda"> | Synchronisation double calendrier RFC 5545 `.ics` / `webcal://` (Google, Apple iCloud, Outlook, Nextcloud) avec cache binaire persistant sur carte SD (`agenda_<id>.bin`), icônes pixel-art contextuelles, alertes imminentes et mode chill `FREE PLAY` avec Metool endormi. |
-| **High Scores & RetroAchievements**<br>`sync_celebration` | <img src="docs/assets/engines/engine_sync_celebration.png" width="240" alt="Moteur Sync Celebration"> | Podiums de records d'arcade `Hall of Fame`, barres d'XP `RetroAchievements` style RPG et célébrations préemptives à 60 FPS (`Priorité 55`) avec feux d'artifice `Q8.8` et caméo de héros lors d'un trophée débloqué ou d'un record Top 3 sur Recalbox, Batocera ou RetroPie. |
+| **High Scores & RetroAchievements**<br>`sync_celebration` | <img src="docs/assets/engines/engine_sync_celebration.png" width="240" alt="Moteur Sync Celebration"> | Podiums de records d'arcade `Hall of Fame`, barres d'XP `RetroAchievements` style RPG et célébrations préemptives à 60 FPS (`Priorité 55`) avec feux d'artifice `Q8.8` et caméo de héros lors d'un trophée débloqué ou d'un record Top 3 sur Recalbox, Batocera, RetroPie ou MiSTer FPGA. |
 
 > [!NOTE]
 > **Avertissement sur le rendu matériel :** Les captures d'écran, visuels d'aperçu des moteurs et posters d'horloges présentés dans cette documentation sont des simulations logicielles haute fidélité destinées à illustrer la mise en page, les animations et la disposition des éléments. Le rendu visuel réel sur un panneau LED HUB75 physique peut légèrement différer selon le pas de masque (pitch), le filtre diffuseur acrylique, la luminosité des LEDs et l'éclairage ambiant.
@@ -92,7 +92,7 @@ Implémentation **Rust** d'**ArcadeMatrix** pour **Raspberry Pi** (Pi Zero / 1 /
 ## Écosystème optionnel
 
 - **🎬 [DMD Media Showcase](https://github.com/red77290/dmd_media_showcase)** : application compagnon zéro-config (`.exe`, `.dmg`, Linux, Docker) pour diffuser en direct (ou exporter sur SD en mode offline) jeux rétro, films, séries et animes sans répétition.
-- **🕹️ Recalbox, Batocera (`v33+`) & RetroPie** : marquees Pixelcade instantanés (`0 ms`), Showcase en jeu (en ligne ou hors-ligne), High Scores et célébrations RetroAchievements installables en 1 clic depuis la Web UI — **[Guide complet (`docs/FRONTEND_SYNC_FR.md`)](docs/FRONTEND_SYNC_FR.md)**.
+- **🕹️ Recalbox, Batocera (`v33+`), RetroPie & MiSTer FPGA** : marquees Pixelcade instantanés (`0 ms`), Showcase en jeu (en ligne ou hors-ligne), High Scores et célébrations RetroAchievements installables en 1 clic depuis la Web UI — **[Guide complet (`docs/FRONTEND_SYNC_FR.md`)](docs/FRONTEND_SYNC_FR.md)**.
 - **🏠 Home Assistant** : affichage de capteurs, courbes 24h et météo via MQTT avec blueprints prêts à l'emploi — **[Guide Home Assistant (`docs/HOME_ASSISTANT_FR.md`)](docs/HOME_ASSISTANT_FR.md)**.
 
 ---
@@ -104,7 +104,7 @@ Implémentation **Rust** d'**ArcadeMatrix** pour **Raspberry Pi** (Pi Zero / 1 /
 | **Flasher la carte SD, configurer le Wi-Fi et démarrer** | [Guide de Démarrage Rapide (`docs/QUICKSTART_FR.md`)](docs/QUICKSTART_FR.md) · [Portail Web RPi](https://red77290.github.io/ArcadeMatrix_RPI/) |
 | **Voir les 10 horloges rétro thématiques** | [Galerie des Horloges (`docs/CLOCKS_GALLERY_FR.md`)](docs/CLOCKS_GALLERY_FR.md) |
 | **Ajouter des GIFs, sprites MUGEN, polices `.ttf`, installation manuelle / Docker Deploy** | [Médias, Web UI & Installation Avancée (`docs/MEDIA_AND_CUSTOMIZATION_FR.md`)](docs/MEDIA_AND_CUSTOMIZATION_FR.md) · [Outils (`tools/README_FR.md`)](tools/README_FR.md) |
-| **Relier Recalbox / Batocera / RetroPie et DMD Media Showcase** | [Showcase & Intégration Consoles (`docs/FRONTEND_SYNC_FR.md`)](docs/FRONTEND_SYNC_FR.md) |
+| **Relier Recalbox / Batocera / RetroPie / MiSTer FPGA et DMD Media Showcase** | [Showcase & Intégration Consoles (`docs/FRONTEND_SYNC_FR.md`)](docs/FRONTEND_SYNC_FR.md) |
 | **Connecter Home Assistant (MQTT & blueprints)** | [Guide Home Assistant (`docs/HOME_ASSISTANT_FR.md`)](docs/HOME_ASSISTANT_FR.md) · [Contrat MQTT (`docs/MQTT_DATA_CONTRACT_FR.md`)](docs/MQTT_DATA_CONTRACT_FR.md) |
 | **Compatibilité Raspberry Pi (Pi 1 à Pi 5), Wi-Fi / lignes VHS, pipelines & secours OTA** | [Matériel, Wi-Fi & Architecture (`docs/HARDWARE_AND_WIFI_FR.md`)](docs/HARDWARE_AND_WIFI_FR.md) |
 | **Référence complète de `config.json` & authentification API** | [Guide de Configuration (`docs/CONFIGURATION_FR.md`)](docs/CONFIGURATION_FR.md) |

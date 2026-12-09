@@ -8,6 +8,7 @@ pub enum TargetOS {
     Recalbox,
     Batocera,
     RetroPie,
+    MiSTer,
 }
 
 impl TargetOS {
@@ -16,6 +17,7 @@ impl TargetOS {
             "recalbox" => Some(TargetOS::Recalbox),
             "batocera" => Some(TargetOS::Batocera),
             "retropie" | "retro-pie" => Some(TargetOS::RetroPie),
+            "mister" | "misterfpga" | "mister-fpga" | "mister_fpga" => Some(TargetOS::MiSTer),
             _ => None,
         }
     }
@@ -25,6 +27,7 @@ impl TargetOS {
             TargetOS::Recalbox => "Recalbox",
             TargetOS::Batocera => "Batocera",
             TargetOS::RetroPie => "RetroPie",
+            TargetOS::MiSTer => "MiSTer FPGA",
         }
     }
 
@@ -33,6 +36,7 @@ impl TargetOS {
             TargetOS::Recalbox => "system/playing/recalbox",
             TargetOS::Batocera => "system/playing/batocera",
             TargetOS::RetroPie => "system/playing/retropie",
+            TargetOS::MiSTer => "system/playing/mister",
         }
     }
 
@@ -41,19 +45,23 @@ impl TargetOS {
             TargetOS::Recalbox => "/recalbox/share/userscripts/daemon.log",
             TargetOS::Batocera => "/userdata/system/scripts/daemon.log",
             TargetOS::RetroPie => "/opt/retropie/configs/all/daemon.log",
+            TargetOS::MiSTer => "/tmp/arcadematrix_daemon.log",
         }
     }
 }
 
+const REMOTE_DETECT_CMD: &str = "if [ -f /media/fat/MiSTer ] || [ -d /media/fat/_Arcade ]; then echo MISTER; elif [ -d /opt/retropie ]; then echo RETROPIE; elif [ -d /userdata/system ]; then echo BATOCERA; elif [ -d /recalbox/share ]; then echo RECALBOX; else echo UNKNOWN; fi";
+
 fn detect_os_remotely(sess: &Session) -> Option<TargetOS> {
     let mut channel = sess.channel_session().ok()?;
-    let cmd = "if [ -d /opt/retropie ]; then echo RETROPIE; elif [ -d /userdata/system ]; then echo BATOCERA; elif [ -d /recalbox/share ]; then echo RECALBOX; else echo UNKNOWN; fi";
-    channel.exec(cmd).ok()?;
+    channel.exec(REMOTE_DETECT_CMD).ok()?;
     let mut out = String::new();
     channel.read_to_string(&mut out).ok();
     channel.wait_close().ok();
     let trimmed = out.trim();
-    if trimmed.contains("RETROPIE") {
+    if trimmed.contains("MISTER") {
+        Some(TargetOS::MiSTer)
+    } else if trimmed.contains("RETROPIE") {
         Some(TargetOS::RetroPie)
     } else if trimmed.contains("BATOCERA") {
         Some(TargetOS::Batocera)
@@ -201,6 +209,10 @@ fn build_auth_candidates(
             Some(TargetOS::Recalbox) => {
                 auth_candidates.push(("Custom User (Recalbox)", u, "recalboxroot".to_string()));
             }
+            Some(TargetOS::MiSTer) => {
+                auth_candidates.push(("Custom User (MiSTer FPGA)", u.clone(), "1".to_string()));
+                auth_candidates.push(("Custom User (Root)", u, "root".to_string()));
+            }
             None => {
                 auth_candidates.push((
                     "Custom User (Recalbox)",
@@ -208,6 +220,7 @@ fn build_auth_candidates(
                     "recalboxroot".to_string(),
                 ));
                 auth_candidates.push(("Custom User (Batocera)", u.clone(), "linux".to_string()));
+                auth_candidates.push(("Custom User (MiSTer FPGA)", u.clone(), "1".to_string()));
                 auth_candidates.push((
                     "Custom User (RetroPie)",
                     u.clone(),
@@ -221,7 +234,7 @@ fn build_auth_candidates(
                 auth_candidates.push(("Custom Pass (pi)", "pi".to_string(), p.clone()));
                 auth_candidates.push(("Custom Pass (root)", "root".to_string(), p));
             }
-            Some(TargetOS::Recalbox) | Some(TargetOS::Batocera) => {
+            Some(TargetOS::Recalbox) | Some(TargetOS::Batocera) | Some(TargetOS::MiSTer) => {
                 auth_candidates.push(("Custom Pass (root)", "root".to_string(), p));
             }
             None => {
@@ -243,9 +256,14 @@ fn build_auth_candidates(
         Some(TargetOS::Batocera) => {
             auth_candidates.push(("Batocera", "root".to_string(), "linux".to_string()));
         }
+        Some(TargetOS::MiSTer) => {
+            auth_candidates.push(("MiSTer FPGA", "root".to_string(), "1".to_string()));
+            auth_candidates.push(("MiSTer Root", "root".to_string(), "root".to_string()));
+        }
         None => {
             auth_candidates.push(("Recalbox", "root".to_string(), "recalboxroot".to_string()));
             auth_candidates.push(("Batocera", "root".to_string(), "linux".to_string()));
+            auth_candidates.push(("MiSTer FPGA", "root".to_string(), "1".to_string()));
             auth_candidates.push(("RetroPie", "pi".to_string(), "raspberry".to_string()));
             auth_candidates.push(("RetroPie Root", "root".to_string(), "root".to_string()));
         }
@@ -253,6 +271,36 @@ fn build_auth_candidates(
 
     auth_candidates
 }
+
+const MISTER_CLEANUP_CMD: &str = r#"
+[ -f /media/fat/Scripts/.arcadematrix/arcadematrix_launcher.sh ] && sh /media/fat/Scripts/.arcadematrix/arcadematrix_launcher.sh stop >/dev/null 2>&1 || true
+_pfx="/tmp/arcadematrix_"
+touch "${_pfx}daemon.stop"
+for _pf in "${_pfx}supervisor.pid" "${_pfx}daemon.pid"; do
+    if [ -f "$_pf" ]; then
+        _kp=$(cat "$_pf" 2>/dev/null || true)
+        if [ -n "$_kp" ] && [ "$_kp" != "$$" ] && [ "$_kp" != "$PPID" ]; then
+            kill -9 "$_kp" 2>/dev/null || true
+        fi
+    fi
+done
+rm -f "${_pfx}daemon.pid" "${_pfx}supervisor.pid" "${_pfx}daemon.lock" || true
+mkdir -p /media/fat/Scripts/.arcadematrix /media/fat/linux
+"#;
+
+const MISTER_START_CMD: &str = r#"
+chmod 755 /media/fat/Scripts/.arcadematrix/arcadematrix_daemon.py \
+          /media/fat/Scripts/.arcadematrix/arcadematrix_companion_sync.py \
+          /media/fat/Scripts/.arcadematrix/arcadematrix_launcher.sh 2>/dev/null || true
+python3 /media/fat/Scripts/.arcadematrix/arcadematrix_daemon.py --setup-mister
+rm -f /tmp/arcadematrix_daemon.stop
+: > /tmp/arcadematrix_daemon.log
+sh /media/fat/Scripts/.arcadematrix/arcadematrix_launcher.sh start
+sync
+sleep 0.6
+_dpid=$(cat /tmp/arcadematrix_daemon.pid 2>/dev/null || true)
+[ -n "$_dpid" ] && kill -0 "$_dpid" 2>/dev/null
+"#;
 
 const RECALBOX_START_CMD: &str = r#"
 chmod 755 /recalbox/share/arcadematrix_daemon.py \
@@ -380,7 +428,7 @@ pub fn install_sync_script(
         match detect_os_remotely(&sess) {
             Some(detected) => detected,
             None => {
-                return Err("Failed to auto-detect gaming OS (checked /recalbox/share, /userdata/system, /opt/retropie). Please select OS explicitly.".to_string());
+                return Err("Failed to auto-detect gaming OS (checked /recalbox/share, /userdata/system, /opt/retropie, /media/fat/MiSTer). Please select OS explicitly.".to_string());
             }
         }
     };
@@ -715,6 +763,42 @@ _dpid=$(cat /tmp/arcadematrix_daemon.pid 2>/dev/null || true)
                     .to_string(),
             )
         }
+
+        TargetOS::MiSTer => {
+            tracing::info!(
+                "Installing for MiSTer FPGA (Scripts/.arcadematrix + MiSTer.ini log_file_entry=1 + user-startup.sh)..."
+            );
+            ssh_exec(&sess, MISTER_CLEANUP_CMD, "MiSTer cleanup")?;
+
+            ssh_write_file(
+                &sess,
+                "/media/fat/Scripts/.arcadematrix/arcadematrix_daemon.py",
+                &daemon_code,
+            )?;
+            ssh_write_file(
+                &sess,
+                "/media/fat/Scripts/.arcadematrix/arcadematrix_companion_sync.py",
+                &companion_code,
+            )?;
+            ssh_write_file(
+                &sess,
+                "/media/fat/Scripts/.arcadematrix/arcadematrix_launcher.sh",
+                &generate_launcher_code(),
+            )?;
+
+            let (rc, out) = ssh_exec(&sess, MISTER_START_CMD, "MiSTer setup & start")?;
+            if rc != 0 {
+                return Err(format!(
+                    "MiSTer FPGA daemon failed to start (rc={}): {}",
+                    rc,
+                    out.trim()
+                ));
+            }
+            Ok(
+                "Successfully installed! MiSTer FPGA daemon, MiSTer.ini (log_file_entry=1) & user-startup.sh are active immediately (no reboot required)."
+                    .to_string(),
+            )
+        }
     }
 }
 
@@ -836,6 +920,51 @@ mod tests {
     }
 
     #[test]
+    fn test_mister_target_os_credentials_and_setup_commands() {
+        for alias in &[
+            "mister",
+            "MiSTer",
+            "misterfpga",
+            "mister-fpga",
+            "mister_fpga",
+        ] {
+            assert_eq!(TargetOS::from_str(alias), Some(TargetOS::MiSTer));
+        }
+        assert_eq!(TargetOS::MiSTer.name(), "MiSTer FPGA");
+        assert_eq!(TargetOS::MiSTer.topic(), "system/playing/mister");
+        assert_eq!(TargetOS::MiSTer.log_path(), "/tmp/arcadematrix_daemon.log");
+        assert!(REMOTE_DETECT_CMD.contains("/media/fat/MiSTer"));
+        assert!(REMOTE_DETECT_CMD.contains("/media/fat/_Arcade"));
+
+        let mister_defaults = build_auth_candidates(Some(TargetOS::MiSTer), None, None);
+        assert_eq!(mister_defaults[0].1, "root");
+        assert_eq!(mister_defaults[0].2, "1");
+        assert_eq!(mister_defaults[1].1, "root");
+        assert_eq!(mister_defaults[1].2, "root");
+
+        let auto_defaults = build_auth_candidates(None, None, None);
+        assert!(auto_defaults
+            .iter()
+            .any(|(lbl, u, p)| *lbl == "MiSTer FPGA" && u == "root" && p == "1"));
+
+        assert!(MISTER_CLEANUP_CMD.contains("/media/fat/Scripts/.arcadematrix"));
+        assert!(MISTER_START_CMD.contains("--setup-mister"));
+        assert!(MISTER_START_CMD.contains("arcadematrix_launcher.sh start"));
+
+        let daemon = generate_daemon_code("192.168.1.42", TargetOS::MiSTer.topic());
+        assert!(daemon.contains("TOPIC = \"system/playing/mister\""));
+        assert!(daemon.contains("class MiSTerStateReader"));
+        assert!(daemon.contains("def setup_mister_environment"));
+        assert!(daemon.contains("log_file_entry=1"));
+        assert!(daemon.contains("user-startup.sh"));
+
+        let comp = generate_companion_sync_code("192.168.1.42", TargetOS::MiSTer.topic());
+        assert!(comp.contains("TOPIC_DEFAULT = \"system/playing/mister\""));
+        assert!(comp.contains("retroachievements.cfg"));
+        assert!(comp.contains("ACHIEVEMENT TRIGGERED"));
+    }
+
+    #[test]
     fn test_recalbox_start_cmd_configures_ram_retroarch_rcheevos_logging() {
         assert!(RECALBOX_START_CMD.contains("/recalbox/share/roms/.retroarch.cfg"));
         assert!(RECALBOX_START_CMD.contains("log_dir = \"/tmp\""));
@@ -873,9 +1002,10 @@ mod tests {
     }
 
     #[test]
-    fn test_generated_launcher_and_wakeup_scripts_support_recalbox_and_retropie() {
+    fn test_generated_launcher_and_wakeup_scripts_support_recalbox_retropie_and_mister() {
         let launcher = generate_launcher_code();
         assert!(launcher.starts_with("#!/bin/sh\n"));
+        assert!(launcher.contains("/media/fat"));
         assert!(launcher.contains("/opt/retropie/configs/all"));
         assert!(launcher.contains("/recalbox/share"));
         assert!(launcher.contains("--supervisor-loop"));

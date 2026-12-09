@@ -80,7 +80,7 @@ function Get-TemplateBase64 {
 
 Write-Host "=============================================="
 Write-Host " ArcadeMatrix Gaming OS Daemon Installer"
-Write-Host " (Recalbox / Batocera / RetroPie)"
+Write-Host " (Recalbox / Batocera / RetroPie / MiSTer FPGA)"
 Write-Host "=============================================="
 Write-Host ""
 
@@ -89,7 +89,7 @@ if (-not (Get-Command ssh -ErrorAction SilentlyContinue)) {
 }
 
 if ([string]::IsNullOrWhiteSpace($TargetIp)) {
-    $TargetIp = Read-Host "IP address of your Console (Recalbox/Batocera/RetroPie)"
+    $TargetIp = Read-Host "IP address of your Console (Recalbox/Batocera/RetroPie/MiSTer FPGA)"
 }
 $TargetIp = Normalize-HostInput $TargetIp
 Assert-SafeHost -HostValue $TargetIp -Label "Target Console IP address"
@@ -118,12 +118,13 @@ if ([string]::IsNullOrWhiteSpace($OsChoice)) {
     Write-Host "  2) Recalbox"
     Write-Host "  3) Batocera"
     Write-Host "  4) RetroPie"
+    Write-Host "  5) MiSTer FPGA"
     $OsChoice = Read-Host "Choice [1]"
 }
 if ([string]::IsNullOrWhiteSpace($OsChoice)) { $OsChoice = "1" }
 $OsChoice = $OsChoice.Trim()
-if (@("1", "2", "3", "4") -notcontains $OsChoice) {
-    Write-Fatal "Invalid OS choice '$OsChoice'. Expected 1, 2, 3, or 4."
+if (@("1", "2", "3", "4", "5") -notcontains $OsChoice) {
+    Write-Fatal "Invalid OS choice '$OsChoice'. Expected 1, 2, 3, 4, or 5."
 }
 
 if ((-not $PSBoundParameters.ContainsKey("CustomUser")) -and (-not $PSBoundParameters.ContainsKey("TargetIp"))) {
@@ -205,6 +206,7 @@ $requestedSystem = switch ($OsChoice) {
     "2" { "recalbox" }
     "3" { "batocera" }
     "4" { "retropie" }
+    "5" { "mister" }
     default { "auto" }
 }
 
@@ -215,7 +217,9 @@ if ($Action -eq "2") {
     $logScript = @'
 REQ_SYS="__REQ_SYS__"
 if [ "$REQ_SYS" = "auto" ]; then
-    if [ -d /recalbox/share ]; then
+    if [ -f /media/fat/MiSTer ] || [ -d /media/fat/_Arcade ]; then
+        SYS="mister"
+    elif [ -d /recalbox/share ]; then
         SYS="recalbox"
     elif [ -d /userdata/system ]; then
         SYS="batocera"
@@ -231,6 +235,7 @@ case "$SYS" in
     recalbox) LOG_PATH="/recalbox/share/userscripts/daemon.log" ;;
     batocera) LOG_PATH="/userdata/system/scripts/daemon.log" ;;
     retropie) LOG_PATH="/opt/retropie/configs/all/daemon.log" ;;
+    mister)   LOG_PATH="/tmp/arcadematrix_daemon.log" ;;
     *) exit 42 ;;
 esac
 echo ""
@@ -247,14 +252,14 @@ tail -n 100 "$LOG_PATH" 2>/dev/null || echo "Log file not found or empty"
         Write-Host "Connecting to ${TargetIp} as 'pi' (default password: 'raspberry')..."
         $rc = Invoke-RemoteShell -User "pi" -ScriptContent $logScript
     } elseif ($requestedSystem -eq "auto") {
-        Write-Host "Connecting to ${TargetIp} as 'root' (Recalbox: 'recalboxroot', Batocera: 'linux')..."
+        Write-Host "Connecting to ${TargetIp} as 'root' (Recalbox: 'recalboxroot', Batocera: 'linux', MiSTer: '1')..."
         $rc = Invoke-RemoteShell -User "root" -ScriptContent $logScript
         if ($rc -ne 0) {
-            Write-Host "Root check did not match Recalbox/Batocera; trying 'pi' for RetroPie (password: 'raspberry')..."
+            Write-Host "Root check did not match Recalbox/Batocera/MiSTer; trying 'pi' for RetroPie (password: 'raspberry')..."
             $rc = Invoke-RemoteShell -User "pi" -ScriptContent $logScript
         }
     } else {
-        $hint = if ($requestedSystem -eq "recalbox") { "recalboxroot" } else { "linux" }
+        $hint = if ($requestedSystem -eq "recalbox") { "recalboxroot" } elseif ($requestedSystem -eq "mister") { "1" } else { "linux" }
         Write-Host "Connecting to ${TargetIp} as 'root' (default password: '$hint')..."
         $rc = Invoke-RemoteShell -User "root" -ScriptContent $logScript
     }
@@ -272,11 +277,12 @@ $WakeupHookName = "arcadematrix_wakeup[start,systembrowsing,rungame,endgame,rund
 
 function Build-InstallPayload {
     param([string]$Mode)
-    # $Mode: "recalbox", "batocera", "retropie", or "auto"
+    # $Mode: "recalbox", "batocera", "retropie", "mister", or "auto"
 
     $needRecalbox = ($Mode -eq "recalbox" -or $Mode -eq "auto")
     $needBatocera = ($Mode -eq "batocera" -or $Mode -eq "auto")
     $needRetropie = ($Mode -eq "retropie" -or $Mode -eq "auto")
+    $needMister   = ($Mode -eq "mister"   -or $Mode -eq "auto")
 
     $sb = New-Object System.Text.StringBuilder
 
@@ -285,7 +291,9 @@ function Build-InstallPayload {
     [void]$sb.AppendLine("REQ_SYS='$Mode'")
     [void]$sb.AppendLine(@'
 if [ "$REQ_SYS" = "auto" ]; then
-    if [ -d /recalbox/share ]; then
+    if [ -f /media/fat/MiSTer ] || [ -d /media/fat/_Arcade ]; then
+        SYSTEM="mister"
+    elif [ -d /recalbox/share ]; then
         SYSTEM="recalbox"
     elif [ -d /userdata/system ]; then
         SYSTEM="batocera"
@@ -711,6 +719,85 @@ fi
 '@)
     }
 
+    if ($needMister) {
+        $b64DaemonMister = Get-TemplateBase64 -FilePath (Join-Path $ScriptDir "arcadematrix_daemon.py") -Replacements @{
+            "{{DMD_HOST}}" = $DmdIp
+            "{{BROKER}}"   = $DmdIp
+            "{{TOPIC}}"    = "system/playing/mister"
+        }
+        $b64CompMister = Get-TemplateBase64 -FilePath (Join-Path $ScriptDir "arcadematrix_companion_sync.py") -Replacements @{
+            "{{DMD_HOST}}" = $DmdIp
+            "{{BROKER}}"   = $DmdIp
+            "{{TOPIC}}"    = "system/playing/mister"
+        }
+        $b64LauncherMister = Get-TemplateBase64 -FilePath (Join-Path $ScriptDir "arcadematrix_launcher(permanent).sh")
+
+        [void]$sb.AppendLine(@'
+if [ "$SYSTEM" = "mister" ]; then
+    TARGET_DIR="/media/fat/Scripts/.arcadematrix"
+    echo "Cleaning up any previous MiSTer FPGA install..."
+    [ -f "$TARGET_DIR/arcadematrix_launcher.sh" ] && sh "$TARGET_DIR/arcadematrix_launcher.sh" stop >/dev/null 2>&1 || true
+    _pfx="/tmp/arcadematrix_"
+    touch "${_pfx}daemon.stop"
+    for _pf in "${_pfx}supervisor.pid" "${_pfx}daemon.pid"; do
+        if [ -f "$_pf" ]; then
+            _kp=$(cat "$_pf" 2>/dev/null || true)
+            if [ -n "$_kp" ] && [ "$_kp" != "$$" ] && [ "$_kp" != "$PPID" ]; then
+                kill -9 "$_kp" 2>/dev/null || true
+            fi
+        fi
+    done
+    rm -f "${_pfx}daemon.pid" "${_pfx}supervisor.pid" "${_pfx}daemon.lock" || true
+    mkdir -p "$TARGET_DIR" /media/fat/linux || { echo "ERROR: Failed to create MiSTer directories!" >&2; exit 1; }
+
+    echo "Uploading MiSTer FPGA daemon, companion sync & watchdog (topic: $TOPIC)..."
+    am_write_b64 "$TARGET_DIR/arcadematrix_daemon.py" << 'AM_B64_MISTER_DAEMON' || { echo "ERROR: Failed writing arcadematrix_daemon.py!" >&2; exit 1; }
+'@)
+        [void]$sb.AppendLine($b64DaemonMister)
+        [void]$sb.AppendLine('AM_B64_MISTER_DAEMON')
+
+        [void]$sb.AppendLine(@'
+    am_write_b64 "$TARGET_DIR/arcadematrix_companion_sync.py" << 'AM_B64_MISTER_COMP' || { echo "ERROR: Failed writing arcadematrix_companion_sync.py!" >&2; exit 1; }
+'@)
+        [void]$sb.AppendLine($b64CompMister)
+        [void]$sb.AppendLine('AM_B64_MISTER_COMP')
+
+        [void]$sb.AppendLine(@'
+    am_write_b64 "$TARGET_DIR/arcadematrix_launcher.sh" << 'AM_B64_MISTER_LAUNCH' || { echo "ERROR: Failed writing arcadematrix_launcher.sh!" >&2; exit 1; }
+'@)
+        [void]$sb.AppendLine($b64LauncherMister)
+        [void]$sb.AppendLine('AM_B64_MISTER_LAUNCH')
+
+        [void]$sb.AppendLine(@'
+    echo "Configuring MiSTer.ini (log_file_entry=1), user-startup.sh & starting daemon live..."
+    chmod 755 "$TARGET_DIR/arcadematrix_daemon.py" \
+              "$TARGET_DIR/arcadematrix_companion_sync.py" \
+              "$TARGET_DIR/arcadematrix_launcher.sh" 2>/dev/null || true
+    python3 "$TARGET_DIR/arcadematrix_daemon.py" --setup-mister || { echo "ERROR: MiSTer setup failed!" >&2; exit 1; }
+    rm -f /tmp/arcadematrix_daemon.stop
+    : > /tmp/arcadematrix_daemon.log
+    sh "$TARGET_DIR/arcadematrix_launcher.sh" start
+    sync
+    sleep 1
+    _dpid=$(cat /tmp/arcadematrix_daemon.pid 2>/dev/null || true)
+    if [ -n "$_dpid" ] && kill -0 "$_dpid" 2>/dev/null; then
+        echo "  MiSTer Daemon PID $_dpid active."
+    else
+        echo "  ERROR: MiSTer Daemon PID not running!" >&2
+        cat /tmp/arcadematrix_daemon.log 2>/dev/null || true
+        exit 1
+    fi
+    echo ""
+    echo "=============================================="
+    echo " Done! mister is configured (active immediately)."
+    echo " DMD target: $DMD_IP (/api/mqtt/broker-target)"
+    echo " MQTT topic: $TOPIC"
+    echo "=============================================="
+    exit 0
+fi
+'@)
+    }
+
     [void]$sb.AppendLine('exit 42')
     return $sb.ToString()
 }
@@ -725,7 +812,7 @@ if (-not [string]::IsNullOrWhiteSpace($CustomUser)) {
     $payload = Build-InstallPayload -Mode "retropie"
     $rc = Invoke-RemoteShell -User "pi" -ScriptContent $payload
 } elseif ($requestedSystem -eq "auto") {
-    Write-Host "Auto-detecting & installing on ${TargetIp} as 'root' (Recalbox: 'recalboxroot', Batocera: 'linux')..."
+    Write-Host "Auto-detecting & installing on ${TargetIp} as 'root' (Recalbox: 'recalboxroot', Batocera: 'linux', MiSTer: '1')..."
     $payload = Build-InstallPayload -Mode "auto"
     $rc = Invoke-RemoteShell -User "root" -ScriptContent $payload
     if ($rc -ne 0) {
@@ -735,14 +822,14 @@ if (-not [string]::IsNullOrWhiteSpace($CustomUser)) {
         $rc = Invoke-RemoteShell -User "pi" -ScriptContent $rpPayload
     }
 } else {
-    $hint = if ($requestedSystem -eq "recalbox") { "recalboxroot" } else { "linux" }
+    $hint = if ($requestedSystem -eq "recalbox") { "recalboxroot" } elseif ($requestedSystem -eq "mister") { "1" } else { "linux" }
     Write-Host "Connecting to ${TargetIp} as 'root' (default password: '$hint')..."
     $payload = Build-InstallPayload -Mode $requestedSystem
     $rc = Invoke-RemoteShell -User "root" -ScriptContent $payload
 }
 
 if ($rc -eq 42) {
-    Write-Fatal "Connected to $TargetIp, but none of /recalbox/share, /userdata/system, or /opt/retropie were found."
+    Write-Fatal "Connected to $TargetIp, but none of /recalbox/share, /userdata/system, /opt/retropie, or /media/fat/MiSTer were found."
 } elseif ($rc -ne 0) {
     Write-Fatal "Installation failed on $TargetIp (exit code $rc). Verify IP address, SSH access, password, and console logs."
 }

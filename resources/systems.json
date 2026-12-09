@@ -1875,5 +1875,34 @@
   "hypseus": [
     "daphne",
     "default-daphne"
+  ],
+  "mame": [
+    "mame",
+    "default-mame",
+    "arcade",
+    "default-arcade"
+  ],
+  "atari800": [
+    "atari800",
+    "default-atari800",
+    "zatari",
+    "default-zatari"
+  ],
+  "cdi": [
+    "cdi",
+    "default-cdi",
+    "PHILIPS_CD-I",
+    "default-philips_cd-i"
+  ],
+  "x68000": [
+    "x68000",
+    "default-x68000",
+    "SHARP_X68000",
+    "default-sharp_x68000"
+  ],
+  "console": [
+    "console",
+    "consoles",
+    "default-consoles"
   ]
 }

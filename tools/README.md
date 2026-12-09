@@ -2,7 +2,7 @@
 
 🇬🇧 English | 🇫🇷 [Français](README_FR.md) | 🇪🇸 [Español](README_ES.md)
 
-PC/manual-side utilities for ArcadeMatrix_RPi. These are standalone companion tools (not compiled into the Rust daemon) that you run separately on your computer or on your retro console (Recalbox / Batocera / RetroPie).
+PC/manual-side utilities for ArcadeMatrix_RPi. These are standalone companion tools (not compiled into the Rust daemon) that you run separately on your computer or on your retro console (Recalbox / Batocera / RetroPie / MiSTer FPGA).
 
 ## Table of Contents
 
@@ -21,10 +21,10 @@ usage.
 
 ## `rpi_emulationstation_base_os_setup.sh` (and `recalbox_setup_mqtt.sh`)
 
-A standalone shell script you copy onto your retro gaming console (Recalbox, Batocera, or RetroPie) and run **directly on the device over SSH**
+A standalone shell script you copy onto your retro gaming console (Recalbox, Batocera, RetroPie, or MiSTer FPGA) and run **directly on the device over SSH**
 (not from your PC) to install the "now playing" MQTT daemon:
 
-1. `ssh <user>@<console-ip>` (e.g., `root@<ip>` with password `recalboxroot` for Recalbox, `root`/`linux` for Batocera, `pi`/`raspberry` for RetroPie).
+1. `ssh <user>@<console-ip>` (e.g., `root@<ip>` with password `recalboxroot` for Recalbox, `root`/`linux` for Batocera, `pi`/`raspberry` for RetroPie, `root`/`1` for MiSTer FPGA).
 2. Run the script:
    ```bash
    sh /tmp/rpi_emulationstation_base_os_setup.sh
@@ -35,13 +35,14 @@ A standalone shell script you copy onto your retro gaming console (Recalbox, Bat
    - `2: Recalbox`
    - `3: Batocera`
    - `4: RetroPie`
-5. The script automatically installs the daemon, hooks into the OS lifecycle (EmulationStation scripts, services, or runcommand hooks), and reboots when prompted.
+   - `5: MiSTer FPGA`
+5. The script automatically installs the daemon, hooks into the OS lifecycle (EmulationStation scripts, services, runcommand hooks, or `/media/fat/MiSTer.ini` + `/media/fat/linux/user-startup.sh`), and starts it live immediately.
 
 What it installs:
-- A small Python daemon (`arcadematrix_daemon.py` or EmulationStation event hook) that monitors game selection, launch, and exit events and publishes `{"status": "playing"|"browsing"|"stopped", "game": "<rom basename>", "system": "<SystemId>", "title": "<display title>"}` over MQTT on `system/playing/<os>` (`system/playing/recalbox`, `system/playing/batocera`, or `system/playing/retropie`) via `mosquitto_pub`:
-  - `"title"` is optional and automatically included when the human-readable console title (Recalbox `Game=` in `/tmp/es_state.inf` or Batocera's `$5` hook argument) differs from `"game"`, allowing `dmd_media_showcase` to resolve arcade/console ROM shortnames via `fallback_query`.
+- A small Python daemon (`arcadematrix_daemon.py` or EmulationStation event hook) that monitors game selection, launch, and exit events (including MiSTer FPGA `/tmp/*` OSD `.mra`/`.mgl`/core events via Linux `inotify` + O(1) RAM directory cache) and publishes `{"status": "playing"|"browsing"|"stopped", "game": "<rom basename>", "system": "<SystemId>", "title": "<display title>"}` over persistent QoS 1 MQTT on `system/playing/<os>` (`system/playing/recalbox`, `system/playing/batocera`, `system/playing/retropie`, or `system/playing/mister`):
+  - `"title"` is optional and automatically included when the human-readable console title (Recalbox `Game=` in `/tmp/es_state.inf`, Batocera `$5`, or MiSTer `.mra` `<name>`) differs from `"game"`, allowing `dmd_media_showcase` to resolve arcade/console ROM shortnames via `fallback_query`.
   - Publishing `"browsing"` or `"stopped"` upon exiting a game restores menu marquees in `0 ms` and triggers `FrontendSync` to abort any in-flight Showcase conversion worker processes on the server (`DELETE /api/v1/clients/{sync_id}/queue`, with `0` HTTP `DELETE` traffic during normal menu browsing).
-- `arcadematrix_companion_sync.py`: single-file Python 3 stdlib companion sync helper (Recalbox / Batocera / RetroPie) that extracts local MAME/FBNeo `.hi` (`hi/` & MAME Lua `hiscore/`, isolated by active system family and sorted by configured core + `st_mtime`) and NVRAM high scores using an embedded `hi2txt-xml` catalog (~3,020 ROMs, exact + `±1..8 B` inter-core tolerant passes), per-ROM specs, BCD/tile heuristics, and M68000 16-bit byte-swapped NVRAM scanning, plus RetroAchievements progress & live `[RCHEEVOS]` trophy celebrations.
+- `arcadematrix_companion_sync.py`: single-file Python 3 stdlib companion sync helper (Recalbox / Batocera / RetroPie / MiSTer FPGA) that extracts local MAME/FBNeo `.hi`, MiSTer `/media/fat/config/nvram/*.nvm` & Neo-Geo `/media/fat/saves/NEOGEO/*.sav`, and NVRAM high scores using an embedded `hi2txt-xml` catalog (~3,020 ROMs, exact + `±1..8 B` inter-core tolerant passes + live OSD `st_mtime` watcher), plus RetroAchievements progress & live `[RCHEEVOS]` / `odelot/Main_MiSTer` trophy celebrations.
 - Startup integration keeping the daemon active across reboots.
 
 **Note for users who also have an ESP32 ArcadeMatrix device**:

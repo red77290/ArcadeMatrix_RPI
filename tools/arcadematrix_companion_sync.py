@@ -1851,6 +1851,25 @@ def get_hiscore_candidate_paths(rom_name, rom_path=None, system=None):
             add_hi_to(direct_hi, os.path.join(rom_dir, "hiscore"))
             add_hi_to(direct_hi, rom_dir)
 
+    # MiSTer FPGA arcade NVRAM/hiscore (.nvm) & Neo-Geo Backup RAM (.sav) discovery
+    mister_root = os.environ.get("AM_MISTER_ROOT", "/media/fat")
+    r_path_str = str(rom_path or "")
+    mister_nvram_dir = os.path.join(mister_root, "config", "nvram")
+    mister_neogeo_dir = os.path.join(mister_root, "saves", "NEOGEO")
+    if (
+        r_path_str.lower().endswith((".mra", ".mgl"))
+        or (mister_root and r_path_str.startswith(mister_root))
+        or os.path.isdir(mister_nvram_dir)
+        or os.path.isdir(mister_neogeo_dir)
+    ):
+        rom_stem = os.path.splitext(os.path.basename(r_path_str))[0] if r_path_str else ""
+        if rom_stem:
+            _append_unique(direct_hi, seen, os.path.join(mister_nvram_dir, f"{rom_stem}.nvm"))
+        _append_unique(direct_hi, seen, os.path.join(mister_nvram_dir, f"{rom_name}.nvm"))
+        if rom_stem:
+            add_nv_to(direct_nv, os.path.join(mister_neogeo_dir, f"{rom_stem}.sav"))
+        add_nv_to(direct_nv, os.path.join(mister_neogeo_dir, f"{rom_name}.sav"))
+
     rom_sys = _infer_rom_system_folder(rom_path)
     all_arcade_systems = (
         "mame",
@@ -2193,6 +2212,7 @@ def read_ra_config(prefs=None, system=None):
             cfg["web_api_key"] = str(prefs["ra_web_api_key"]).strip()
 
     sys_low = str(system or "").strip().lower()
+    mister_root = os.environ.get("AM_MISTER_ROOT", "/media/fat")
     conf_candidates = []
     if os.environ.get("AM_RA_CONF_FILE"):
         conf_candidates.append(os.environ["AM_RA_CONF_FILE"])
@@ -2202,6 +2222,7 @@ def read_ra_config(prefs=None, system=None):
         "/recalbox/share/system/configs/retroarch/retroarchcustom.cfg",
         "/userdata/system/configs/retroarch/retroarchcustom.cfg",
         "/opt/retropie/configs/all/retroarch.cfg",
+        os.path.join(mister_root, "retroachievements.cfg"),
     ])
 
     sys_ra_override = None
@@ -2210,6 +2231,8 @@ def read_ra_config(prefs=None, system=None):
     for path in conf_candidates:
         if not os.path.isfile(path):
             continue
+        is_mister_ra_cfg = os.path.basename(path).lower() == "retroachievements.cfg"
+        mister_explicit_enable = None
         try:
             with open(path, "r", encoding="utf-8", errors="ignore") as f:
                 for raw_line in f:
@@ -2221,22 +2244,36 @@ def read_ra_config(prefs=None, system=None):
                     v = v.strip().strip('"').strip("'")
                     if k in ("global.retroachievements", "cheevos_enable"):
                         cfg["enabled"] = _parse_bool(v, False)
+                    elif is_mister_ra_cfg and k == "enabled":
+                        mister_explicit_enable = _parse_bool(v, True)
+                        cfg["enabled"] = mister_explicit_enable
                     elif sys_low and k == f"{sys_low}.retroachievements":
                         sys_ra_override = _parse_bool(v, False)
-                    elif k in ("global.retroachievements.username", "cheevos_username") and v:
+                    elif (
+                        k in ("global.retroachievements.username", "cheevos_username")
+                        or (is_mister_ra_cfg and k == "username")
+                    ) and v:
                         if not cfg["username"]:
                             cfg["username"] = v
-                    elif k in (
-                        "global.retroachievements.token",
-                        "global.retroachievements.password",
-                        "cheevos_token",
-                        "cheevos_password",
+                    elif (
+                        k in (
+                            "global.retroachievements.token",
+                            "global.retroachievements.password",
+                            "cheevos_token",
+                            "cheevos_password",
+                        )
+                        or (is_mister_ra_cfg and k in ("token", "password"))
                     ) and v:
                         cfg["token"] = v
-                    elif k in ("global.retroachievements.hardcore", "cheevos_hardcore_mode_enable"):
+                    elif (
+                        k in ("global.retroachievements.hardcore", "cheevos_hardcore_mode_enable")
+                        or (is_mister_ra_cfg and k == "hardcore")
+                    ):
                         cfg["hardcore"] = _parse_bool(v, False)
                     elif sys_low and k == f"{sys_low}.retroachievements.hardcore":
                         sys_hc_override = _parse_bool(v, False)
+            if is_mister_ra_cfg and mister_explicit_enable is None and cfg["username"] and cfg["token"]:
+                cfg["enabled"] = True
         except Exception:
             continue
 
@@ -2251,12 +2288,15 @@ def read_ra_config(prefs=None, system=None):
 
 
 def get_rcheevos_log_paths():
-    """Returns ordered candidate RetroArch / EmulationStation launcher log files across Recalbox, Batocera & RetroPie."""
+    """Returns ordered candidate RetroArch / MiSTer rcheevos log files across Recalbox, Batocera, RetroPie & MiSTer."""
     paths = []
     if os.environ.get("AM_RCHEEVOS_LOG_FILE"):
         paths.append(os.environ["AM_RCHEEVOS_LOG_FILE"])
+    tmp_dir = os.environ.get("AM_TMP_DIR") or os.path.dirname(BASELINE_FILE_DEFAULT) or "/tmp"
+    mister_ra_log = os.path.join(tmp_dir, "ra_debug.log")
     paths.extend([
         LIVE_TEST_LOG_DEFAULT,
+        mister_ra_log,
         "/tmp/retroarch.log",
         "/dev/shm/retroarch.log",
         "/userdata/system/logs/es_launch_stdout.log",
@@ -2271,6 +2311,8 @@ def get_rcheevos_log_paths():
         "/tmp/recalbox.log",
         "/dev/shm/runcommand.log",
     ])
+    if "/tmp/ra_debug.log" not in paths:
+        paths.insert(2, "/tmp/ra_debug.log")
     return paths
 
 
@@ -2297,12 +2339,13 @@ def _read_log_tail(log_path, max_bytes=65536):
 
 def parse_rcheevos_unlock_line(line, system="", game="", default_hardcore=False):
     """
-    Parses a single RetroArch log line for a live achievement unlock event.
-    Matches real rcheevos (`rc_client.c`) and RetroArch patterns:
+    Parses a single RetroArch or MiSTer FPGA (`odelot/Main_MiSTer`) log line for a live achievement unlock event.
+    Matches real rcheevos (`rc_client.c`), RetroArch, and `odelot/Main_MiSTer` (`achievements.cpp`) patterns:
       - [INFO] [RCHEEVOS]: Awarding achievement 12345: Dragon Coin Collector
       - [RCHEEVOS]: Awarded achievement 12345: "Dragon Coin Collector" (10 points, hardcore)
       - [RCHEEVOS]: Achievement Unlocked: Dragon Coin Collector (10 pts, hardcore)
       - [RCHEEVOS]: Unlocked unofficial achievement 12345: Dragon Coin Collector
+      - RA: *** ACHIEVEMENT TRIGGERED: [12345] Dragon Coin Collector — Collect all 5 Dragon Coins ***
     Returns a celebration dict or None.
     """
     if not line:
@@ -2315,6 +2358,7 @@ def parse_rcheevos_unlock_line(line, system="", game="", default_hardcore=False)
             "Achievement Unlocked",
             "Unlocking achievement",
             "Unlocked unofficial achievement",
+            "ACHIEVEMENT TRIGGERED",
         )
     ):
         return None
@@ -2340,16 +2384,33 @@ def parse_rcheevos_unlock_line(line, system="", game="", default_hardcore=False)
         points = int(pts_match.group(1))
 
     title = ""
-    m = re.search(
-        r"(?:Awarding achievement(?:\s+\d+)?|Awarded achievement(?:\s+\d+)?|Achievement Unlocked|Unlocking achievement(?:\s+\d+)?|Unlocked unofficial achievement(?:\s+\d+)?)\s*:\s*(.+)$",
-        line,
-        re.IGNORECASE,
-    )
-    if m:
-        raw_tail = m.group(1).strip()
-        raw_tail = re.sub(r"\s*[\(\[]\d+\s*(?:points?|pts?).*[\)\]]\s*$", "", raw_tail, flags=re.IGNORECASE)
-        raw_tail = re.sub(r"\s*\((?:hardcore|softcore)\)\s*$", "", raw_tail, flags=re.IGNORECASE)
-        title = raw_tail.strip().strip('"').strip("'").strip()
+    if "ACHIEVEMENT TRIGGERED" in line:
+        m_mister = re.search(
+            r"ACHIEVEMENT TRIGGERED\s*:\s*(?:\[\d+\]\s*)?(.+?)(?:\s*\*+\s*|\s*)$",
+            line,
+            re.IGNORECASE,
+        )
+        if m_mister:
+            raw_tail = m_mister.group(1).strip()
+            raw_tail = re.sub(r"\s*[\(\[]\d+\s*(?:points?|pts?).*[\)\]]\s*$", "", raw_tail, flags=re.IGNORECASE)
+            raw_tail = re.sub(r"\s*\((?:hardcore|softcore)\)\s*$", "", raw_tail, flags=re.IGNORECASE)
+            # Strip trailing " — <description>" emitted by odelot/Main_MiSTer achievements.cpp
+            for sep in (" \u2014 ", " \u2013 "):
+                if sep in raw_tail:
+                    raw_tail = raw_tail.split(sep, 1)[0]
+                    break
+            title = raw_tail.strip().strip('"').strip("'").strip()
+    else:
+        m = re.search(
+            r"(?:Awarding achievement(?:\s+\d+)?|Awarded achievement(?:\s+\d+)?|Achievement Unlocked|Unlocking achievement(?:\s+\d+)?|Unlocked unofficial achievement(?:\s+\d+)?)\s*:\s*(.+)$",
+            line,
+            re.IGNORECASE,
+        )
+        if m:
+            raw_tail = m.group(1).strip()
+            raw_tail = re.sub(r"\s*[\(\[]\d+\s*(?:points?|pts?).*[\)\]]\s*$", "", raw_tail, flags=re.IGNORECASE)
+            raw_tail = re.sub(r"\s*\((?:hardcore|softcore)\)\s*$", "", raw_tail, flags=re.IGNORECASE)
+            title = raw_tail.strip().strip('"').strip("'").strip()
 
     if not title:
         return None
@@ -2367,7 +2428,7 @@ def parse_rcheevos_unlock_line(line, system="", game="", default_hardcore=False)
 
 def parse_rcheevos_summary_from_logs(log_text, default_hardcore=False):
     """
-    Extracts RA progress summary from RetroArch [RCHEEVOS] log lines (supporting EN, FR, ES
+    Extracts RA progress summary from RetroArch [RCHEEVOS] / MiSTer RA log lines (supporting EN, FR, ES
     localized RetroArch notifications as well as `rc_client.c` English diagnostic lines).
     Returns {"unlocked": int, "total": int, "points": int, "hardcore": bool, ...} or None.
     """
@@ -2384,7 +2445,7 @@ def parse_rcheevos_summary_from_logs(log_text, default_hardcore=False):
     for raw_line in log_text.splitlines():
         if not any(
             tok in raw_line
-            for tok in ("RCHEEVOS", "Achievement", "achievement", "succès", "logros")
+            for tok in ("RCHEEVOS", "RA:", "Achievement", "achievement", "succès", "logros")
         ):
             continue
 
@@ -2685,7 +2746,7 @@ def extract_ra_summary(system, game, prefs=None, title=None, min_mtime=None):
                 continue
             content = _read_log_tail(log_path, max_bytes=65536)
             gid_matches = re.findall(
-                r"(?:Identified game\s*:\s*|Starting session for game\s+|Game\s+)(\d{2,9})(?:\s+loaded|\b)",
+                r"(?:Identified game\s*:\s*|Starting session for game\s+|Game(?:\s+ID)?\s*[:=]?\s+)(\d{2,9})(?:\s+loaded|\b)",
                 content,
                 re.IGNORECASE,
             )
@@ -2730,6 +2791,73 @@ def extract_ra_summary(system, game, prefs=None, title=None, min_mtime=None):
                 pass
 
     return log_summary
+
+
+def _fetch_ra_recent_unlocks_api(
+    username,
+    web_api_key,
+    min_unix_ts,
+    system="",
+    game="",
+    title="",
+    default_hardcore=False,
+):
+    """
+    Lightweight Web API poll (`API_GetUserRecentAchievements.php`, last 2 minutes) used on
+    platforms like MiSTer FPGA where `retroachievements.cfg` keeps `debug=0` for FPGA real-time performance.
+    """
+    if os.environ.get("AM_SKIP_HTTP_RESOLVE") == "1":
+        return []
+    import calendar
+
+    params = urllib.parse.urlencode({
+        "z": username,
+        "y": web_api_key,
+        "u": username,
+        "m": "2",
+    })
+    api_url = f"https://retroachievements.org/API/API_GetUserRecentAchievements.php?{params}"
+    req = urllib.request.Request(
+        api_url, headers={"Accept": "application/json", "User-Agent": "ArcadeMatrix/1.0"}
+    )
+    with urllib.request.urlopen(req, timeout=1.5) as resp:
+        if not (200 <= resp.status < 300):
+            return []
+        rows = json.loads(resp.read().decode("utf-8", errors="ignore"))
+
+    if not isinstance(rows, list):
+        return []
+
+    events = []
+    for row in reversed(rows):
+        if not isinstance(row, dict):
+            continue
+        ach_title = str(row.get("Title") or "").strip()
+        if not ach_title:
+            continue
+        dt_str = str(row.get("Date") or "").strip()
+        if dt_str and min_unix_ts:
+            try:
+                earned_ts = calendar.timegm(time.strptime(dt_str, "%Y-%m-%d %H:%M:%S"))
+                if earned_ts < (min_unix_ts - 2.0):
+                    continue
+            except Exception:
+                pass
+        ra_game_title = str(row.get("GameTitle") or "").strip()
+        if ra_game_title and (game or title) and not _titles_match(ra_game_title, game_slug=game, human_title=title):
+            continue
+        hc_raw = row.get("HardcoreMode")
+        hc = _parse_bool(hc_raw, default_hardcore) if hc_raw is not None else bool(default_hardcore)
+        events.append({
+            "status": "celebrate",
+            "kind": "achievement",
+            "system": str(system or ""),
+            "game": str(game or ""),
+            "title": ach_title,
+            "points": int(row.get("Points") or 0),
+            "hardcore": hc,
+        })
+    return events
 
 
 def build_sync_meta_payload(system, game, hiscores=None, ra_summary=None):
@@ -2805,13 +2933,19 @@ def run_live_watcher_loop(
     initial_hiscores=None,
     initial_ra_summary=None,
     session_start_ts=None,
+    rom_path="",
+    baseline_hiscores=None,
 ):
     """
-    Tails candidate RetroArch log files while the game is running:
+    Watches active session artifacts while a game is running:
       1. Retries delayed RetroAchievements startup summary discovery during the first ~12s
-         (RetroArch login + ROM hash takes 1.5s..4s after gameStart) and publishes an updated `sync_meta`.
-      2. Immediately publishes `{"status": "celebrate", "kind": "achievement", ...}` on live `[RCHEEVOS]`
-         unlock lines and refreshes `sync_meta` progress count.
+         (RetroArch/MiSTer login + ROM hash takes 1.5s..4s after gameStart) and publishes an updated `sync_meta`.
+      2. Immediately publishes `{"status": "celebrate", "kind": "achievement", ...}` on live `[RCHEEVOS]` /
+         MiSTer `ra_debug.log` unlock lines (or 15s RA Web API fallback) and refreshes `sync_meta`.
+      3. Monitors `.nvm` / `.sav` / `.hi` `(st_mtime_ns, st_size)` every 0.25s so mid-game saves
+         (notably MiSTer FPGA `MENU_SAVE_CHECK` when opening the OSD) trigger immediate `highscore`
+         celebrations, refresh `sync_meta`, and advance `/tmp/am_hiscore_baseline.json` atomically
+         to prevent duplicate celebrations at `stop`.
     """
     pid_file = os.environ.get("AM_WATCHER_PID_FILE") or WATCHER_PID_FILE_DEFAULT
     my_pid = os.getpid()
@@ -2824,8 +2958,12 @@ def run_live_watcher_loop(
     ra_cfg = read_ra_config(prefs, system=system)
     default_hc = ra_cfg.get("hardcore", False)
     want_celebrate = bool(prefs.get("sync_celebrate_events", True))
+    want_hi_card = bool(prefs.get("sync_show_hiscores", True))
     want_ra_card = bool(prefs.get("sync_show_ra", True))
-    pub_hi = list(initial_hiscores) if (initial_hiscores and prefs.get("sync_show_hiscores", True)) else []
+    pub_hi = list(initial_hiscores) if (initial_hiscores and want_hi_card) else []
+    live_baseline_top = list(
+        baseline_hiscores if baseline_hiscores is not None else (initial_hiscores or [])
+    )
     current_ra = dict(initial_ra_summary) if initial_ra_summary else None
 
     log_paths = get_rcheevos_log_paths()
@@ -2837,12 +2975,30 @@ def run_live_watcher_loop(
         except Exception:
             offsets[p] = 0
 
+    hi_watch_paths = get_hiscore_candidate_paths(game, rom_path=rom_path, system=system) if (want_celebrate and game) else []
+    hi_file_stats = {}
+    for hp in hi_watch_paths:
+        try:
+            if os.path.isfile(hp):
+                st = os.stat(hp)
+                hi_file_stats[hp] = (st.st_mtime_ns, st.st_size)
+        except Exception:
+            pass
+
     seen_titles = set()
     start_ts = time.time()
+    eff_session_ts = session_start_ts or start_ts
     min_log_mtime = (session_start_ts - 5.0) if session_start_ts else (start_ts - 10.0)
     # Retry schedule (seconds elapsed since watcher start) when RA summary wasn't ready at +0.35s
     ra_retry_schedule = [1.2, 2.8, 5.0, 8.0, 12.0]
     ra_retry_idx = 0
+    saw_local_ra_log_activity = False
+    last_ra_api_poll_ts = start_ts
+    ra_api_poll_capable = bool(
+        ra_cfg.get("username")
+        and ra_cfg.get("web_api_key")
+        and str(system or "").strip().lower() not in ("", "mame", "arcade", "cps1", "cps2", "cps3")
+    )
 
     running = True
 
@@ -2856,6 +3012,26 @@ def run_live_watcher_loop(
     except ValueError:
         pass
 
+    def _emit_achievement_unlock(evt):
+        nonlocal current_ra
+        if not evt or evt["title"] in seen_titles:
+            return
+        seen_titles.add(evt["title"])
+        publish_mqtt_event(dmd_host, topic, evt, prefs=prefs)
+        if want_ra_card and current_ra and current_ra.get("total", 0) > 0:
+            current_ra["unlocked"] = min(
+                int(current_ra["total"]),
+                int(current_ra.get("unlocked", 0)) + 1,
+            )
+            current_ra["recent_title"] = evt["title"]
+            if evt.get("points"):
+                current_ra["points"] = int(current_ra.get("points", 0)) + int(evt["points"])
+            meta_upd = build_sync_meta_payload(
+                system, game, hiscores=pub_hi, ra_summary=current_ra
+            )
+            if meta_upd:
+                publish_mqtt_event(dmd_host, topic, meta_upd, prefs=prefs)
+
     while running and (time.time() - start_ts) < max_duration_sec:
         try:
             if not os.path.isfile(pid_file):
@@ -2866,7 +3042,8 @@ def run_live_watcher_loop(
         except Exception:
             break
 
-        elapsed = time.time() - start_ts
+        now_ts = time.time()
+        elapsed = now_ts - start_ts
 
         # Delayed RA startup summary check (RetroArch finishes [RCHEEVOS] login ~1.5s..5s after launch)
         if want_ra_card and current_ra is None and ra_retry_idx < len(ra_retry_schedule):
@@ -2886,6 +3063,45 @@ def run_live_watcher_loop(
                 break
 
         if want_celebrate:
+            # 1. Live high-score file flush check (MiSTer FPGA `.nvm` OSD save / Neo-Geo `.sav` / `.hi`)
+            hi_changed = False
+            pending_stats = {}
+            for hp in hi_watch_paths:
+                if not os.path.isfile(hp):
+                    continue
+                try:
+                    st = os.stat(hp)
+                    if st.st_size <= 0:
+                        # Skip transient 0-byte O_TRUNC window during save flush
+                        continue
+                    sig = (st.st_mtime_ns, st.st_size)
+                    if hi_file_stats.get(hp) != sig:
+                        hi_changed = True
+                        pending_stats[hp] = sig
+                except Exception:
+                    continue
+
+            if hi_changed:
+                cur_hi = extract_hiscores(game, rom_path=rom_path, system=system)
+                if not cur_hi:
+                    time.sleep(0.05)
+                    cur_hi = extract_hiscores(game, rom_path=rom_path, system=system)
+                hi_file_stats.update(pending_stats)
+                if cur_hi:
+                    celeb_hi = detect_new_highscore(live_baseline_top, cur_hi, system, game)
+                    live_baseline_top = list(cur_hi)
+                    save_hiscore_baseline(system, game, cur_hi, rom_path=rom_path)
+                    if celeb_hi:
+                        publish_mqtt_event(dmd_host, topic, celeb_hi, prefs=prefs)
+                        if want_hi_card:
+                            pub_hi = list(cur_hi)
+                            meta_hi_upd = build_sync_meta_payload(
+                                system, game, hiscores=pub_hi, ra_summary=current_ra
+                            )
+                            if meta_hi_upd:
+                                publish_mqtt_event(dmd_host, topic, meta_hi_upd, prefs=prefs)
+
+            # 2. Live RetroArch / MiSTer `ra_debug.log` unlock lines
             for p in log_paths:
                 if not os.path.isfile(p):
                     continue
@@ -2895,6 +3111,7 @@ def run_live_watcher_loop(
                     if cur_size < prev_off:
                         prev_off = 0
                     if cur_size > prev_off:
+                        saw_local_ra_log_activity = True
                         with open(p, "r", encoding="utf-8", errors="ignore") as lf:
                             lf.seek(prev_off)
                             chunk = lf.read(cur_size - prev_off)
@@ -2903,26 +3120,27 @@ def run_live_watcher_loop(
                             evt = parse_rcheevos_unlock_line(
                                 line, system=system, game=game, default_hardcore=default_hc
                             )
-                            if evt and evt["title"] not in seen_titles:
-                                seen_titles.add(evt["title"])
-                                publish_mqtt_event(dmd_host, topic, evt, prefs=prefs)
-                                if want_ra_card and current_ra and current_ra.get("total", 0) > 0:
-                                    current_ra["unlocked"] = min(
-                                        int(current_ra["total"]),
-                                        int(current_ra.get("unlocked", 0)) + 1,
-                                    )
-                                    current_ra["recent_title"] = evt["title"]
-                                    if evt.get("points"):
-                                        current_ra["points"] = int(current_ra.get("points", 0)) + int(
-                                            evt["points"]
-                                        )
-                                    meta_upd = build_sync_meta_payload(
-                                        system, game, hiscores=pub_hi, ra_summary=current_ra
-                                    )
-                                    if meta_upd:
-                                        publish_mqtt_event(dmd_host, topic, meta_upd, prefs=prefs)
+                            if evt:
+                                _emit_achievement_unlock(evt)
                 except Exception:
                     continue
+
+            # 3. Lightweight 15s Web API fallback when no local RA debug log is active (e.g. MiSTer debug=0)
+            if ra_api_poll_capable and not saw_local_ra_log_activity and (now_ts - last_ra_api_poll_ts) >= 15.0:
+                last_ra_api_poll_ts = now_ts
+                try:
+                    for api_evt in _fetch_ra_recent_unlocks_api(
+                        ra_cfg["username"],
+                        ra_cfg["web_api_key"],
+                        min_unix_ts=eff_session_ts,
+                        system=system,
+                        game=game,
+                        title=title,
+                        default_hardcore=default_hc,
+                    ):
+                        _emit_achievement_unlock(api_evt)
+                except Exception:
+                    pass
 
         time.sleep(0.25)
 
@@ -2934,7 +3152,7 @@ def handle_start(dmd_host, topic, system, game, rom_path=None, title=None, watch
     2. Captures high score baseline to `/tmp/am_hiscore_baseline.json`.
     3. Waits `delay_sec` (0.35s default) so the initial `playing` message is never delayed.
     4. Publishes `sync_meta` if high scores or RA data are present.
-    5. Runs the live achievement log watcher loop for delayed RA startup summaries & live unlocks.
+    5. Runs the live achievement & `.nvm`/`.hi` watcher loop for delayed RA summaries & live unlocks/records.
     """
     stop_live_watcher()
     session_start_ts = time.time()
@@ -2978,6 +3196,8 @@ def handle_start(dmd_host, topic, system, game, rom_path=None, title=None, watch
             initial_hiscores=pub_hi,
             initial_ra_summary=pub_ra,
             session_start_ts=session_start_ts,
+            rom_path=rom_path or "",
+            baseline_hiscores=hiscores,
         )
 
 

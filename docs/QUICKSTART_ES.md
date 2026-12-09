@@ -10,7 +10,7 @@ Esta guía te ayudará a instalar y configurar ArcadeMatrix en tu Raspberry Pi.
 - [2. Configuración Web y Actualizaciones OTA](#2-configuración-web-y-actualizaciones-ota)
 - [3. Añadir contenido (GIFs, sprites, fuentes)](#3-añadir-contenido-gifs-sprites-fuentes)
 - [4. Conexión de hardware](#4-conexión-de-hardware)
-- [5. Opcional: Conectar Recalbox / Batocera / RetroPie y Showcase en Juego](#5-opcional-conectar-recalbox--batocera--retropie-y-showcase-en-juego)
+- [5. Opcional: Conectar Recalbox / Batocera / RetroPie / MiSTer FPGA y Showcase en Juego](#5-opcional-conectar-recalbox--batocera--retropie--mister-fpga-y-showcase-en-juego)
 - [6. Anexo: Uso de las Herramientas para PC y Consolas (`ArcadeMatrix-tools.zip`)](#6-anexo-uso-de-las-herramientas-para-pc-y-consolas-arcadematrix-toolszip)
 
 ---
@@ -53,9 +53,9 @@ La unidad **DATA** aparecerá como una memoria USB estándar (formato exFAT):
 
 Recomendamos usar un Adafruit RGB Matrix HAT o Bonnet conectado a una Raspberry Pi Zero 2 W o Pi 4. Asegúrate de que el conector HUB75 esté correctamente enchufado a tu panel LED.
 
-## 5. Opcional: Conectar Recalbox / Batocera / RetroPie y Showcase en Juego
+## 5. Opcional: Conectar Recalbox / Batocera / RetroPie / MiSTer FPGA y Showcase en Juego
 
-1. **Instalación en Consola en 1 Clic**: Abre **Sistema → MQTT & API → 🎮 FrontendSync**, introduce la IP y credenciales SSH de tu consola Recalbox, Batocera o RetroPie y pulsa **Install Sync Script** (la consola solo guarda la IP del DMD y descubre automáticamente el broker MQTT activo — nunca tendrás que reinstalar el script).
+1. **Instalación en Consola en 1 Clic**: Abre **Sistema → MQTT & API → 🎮 FrontendSync**, introduce la IP y credenciales SSH de tu consola Recalbox, Batocera, RetroPie o MiSTer FPGA (`root` / `1`) y pulsa **Install Sync Script** (la consola solo guarda la IP del DMD y descubre automáticamente el broker MQTT activo — nunca tendrás que reinstalar el script).
 2. **Marquesinas Instantáneas**: Pon **Activar MQTT** en **Activado**. Al navegar por los menús de tu consola se mostrarán las marquesinas Pixelcade al instante (`0 ms`).
 3. **Fichas y Vídeos de Gameplay en Juego: Modo Online, Offline o Híbrido** (con **[dmd_media_showcase](https://github.com/red77290/dmd_media_showcase)**):
    - 🌐 **Modo 100 % Online (Streaming directo sin copiar archivos)**: En **🎬 DMD Media Showcase**, activa el servidor Showcase (`🟢 Comunicación OK`), y en **🎮 FrontendSync**, activa **Usar Broker MQTT de Showcase si está activo** y **Showcase en Juego (Tarjeta + Vídeo Gameplay)** (`Alternar Marquesina y Showcase`, `Una vez` o `Bucle`).
@@ -69,7 +69,7 @@ Todas las herramientas opcionales para PC, Mac, Linux y consolas retro están di
 👉 **[⬇️ Descargar `ArcadeMatrix-tools.zip` (Última Release)](https://github.com/red77290/ArcadeMatrix_RPI/releases/latest/download/ArcadeMatrix-tools.zip)** *(también disponible en el [Portal Raspberry Pi](https://red77290.github.io/ArcadeMatrix_RPI/)).*
 
 Descomprime `ArcadeMatrix-tools.zip` en tu ordenador para utilizar:
-- **Sincronización de Consola y Daemon Universal de Récords (`ArcadeMatrix-tools/install.sh`, `ArcadeMatrix-tools/install.ps1`, `ArcadeMatrix-tools/rpi_emulationstation_base_os_setup.sh`)**: Alternativa manual al instalador en 1 clic de la Web UI para Recalbox, Batocera y RetroPie — muestra marquesinas en `0 ms` y celebra nuevos récords High-Score en ~3.100 ROMs MAME/FBNeo `.hi` + NVRAM Neo-Geo/CPS.
+- **Sincronización de Consola y Daemon Universal de Récords (`ArcadeMatrix-tools/install.sh`, `ArcadeMatrix-tools/install.ps1`, `ArcadeMatrix-tools/rpi_emulationstation_base_os_setup.sh`)**: Alternativa manual al instalador en 1 clic de la Web UI para Recalbox, Batocera, RetroPie y MiSTer FPGA — muestra marquesinas en `0 ms` y celebra nuevos récords High-Score en ~3.100 ROMs MAME/FBNeo `.hi`, `.nvm` de MiSTer / `.sav` de Neo-Geo y NVRAM.
 - **Extractor de Sprites MUGEN (`ArcadeMatrix-tools/mugen_extractor/`)**: Ejecuta `start_extractor.bat` (Windows) o `./start_extractor.sh` (macOS / Linux) para convertir personajes MUGEN (`chars/`) en sprites `.fgt` + `index.txt` listos para copiar en `DATA:/fighters_32/` o `DATA:/fighters_64/`.
 - **Blueprints de Home Assistant (`ArcadeMatrix-tools/home_assistant/blueprints/`)**: Plantillas YAML listas para importar y enviar sensores, gráficas de 24h, tablas y clima al motor `mqttdata`.
 

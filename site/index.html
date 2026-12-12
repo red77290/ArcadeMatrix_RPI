@@ -1531,7 +1531,7 @@
         <div class="kpi-card">
           <div class="kpi-label" data-i18n="kpi_adoption">Latest Release Adoption</div>
           <div class="kpi-value" id="kpi-adoption-val">—</div>
-          <div class="kpi-sub" id="kpi-latest-ver">Latest: v4.4.2</div>
+          <div class="kpi-sub" id="kpi-latest-ver">Latest: v4.4.3</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label" data-i18n="kpi_arch">64-bit (aarch64) OS Share</div>
@@ -1875,8 +1875,54 @@
 
     const FALLBACK_POSTS = {
       project: "rpi",
-      latest_version: "v4.4.2",
+      latest_version: "v4.4.3",
       posts: [
+        {
+          version: "v4.4.3",
+          date: "2026-12-12",
+          tags: ["NEW", "PERF"],
+          media: "changelog/media/rpi-agenda-celebration.svg",
+          release_url: "https://github.com/red77290/ArcadeMatrix_RPI/releases/tag/v4.4.3",
+          title: {
+            en: "Animated Pixelcade GIF Marquees, Full-Panel 3D Arcade Fallback & Dynamic Catalog Discovery",
+            fr: "Marquees GIF Animés Pixelcade, Fallback Arcade 3D Plein Écran & Catalogue Dynamique",
+            es: "Marquees GIF Animados Pixelcade, Fallback Arcade 3D a Pantalla Completa y Catálogo Dinámico"
+          },
+          summary: {
+            en: "Adds lock-free multi-frame animated and scrolling Pixelcade GIF marquee playback on the H-Core via ArcSwap, replaces the small flat cyan fallback text with a full-panel bi-color gold/fire 3D extruded arcade banner matching ESP32 parity, and discovers newly populated Pixelcade folders dynamically via _catalog/_folders.txt.",
+            fr: "Ajoute la lecture lock-free des marquees GIF animés et défilants Pixelcade sur le H-Core via ArcSwap, remplace le texte cyan plat par une bannière arcade 3D bi-couleur or/feu plein écran en parité avec l'ESP32, et découvre automatiquement les nouveaux dossiers Pixelcade via _catalog/_folders.txt.",
+            es: "Añade reproducción lock-free de marquees GIF animados y desplazables de Pixelcade en el H-Core mediante ArcSwap, reemplaza el texto cian plano por una marquesina arcade 3D bicolor oro/fuego en paridad con ESP32 y descubre nuevas carpetas Pixelcade automáticamente vía _catalog/_folders.txt."
+          },
+          before_after: {
+            before: {
+              en: "FrontendSync decoded only frame 0 of Pixelcade GIF marquees under a mutex on render, missing marquees rendered as small flat cyan text, and newly populated Pixelcade folders remained skipped by a hardcoded list.",
+              fr: "FrontendSync ne décodait que la frame 0 des marquees GIF Pixelcade sous un mutex au rendu, les marquees absents s'affichaient en petit texte cyan plat, et les nouveaux dossiers Pixelcade restaient bloqués par une liste codée en dur.",
+              es: "FrontendSync solo decodificaba el fotograma 0 de los GIF Pixelcade bajo mutex al renderizar, los marquees ausentes aparecían en texto cian pequeño y las nuevas carpetas Pixelcade seguían omitidas por una lista fija."
+            },
+            after: {
+              en: "MarqueeEngine plays full animated/scrolling GIF marquees lock-free via ArcSwap (zero H-Core mutex/allocation), missing marquees display in full-panel bi-color 3D arcade style across all resolutions, and _catalog/_folders.txt unblocks newly populated Pixelcade folders automatically.",
+              fr: "MarqueeEngine joue les marquees GIF animés/défilants en lock-free via ArcSwap (zéro mutex/allocation H-Core), les marquees absents s'affichent en style arcade 3D bi-couleur sur toutes les résolutions, et _catalog/_folders.txt débloque automatiquement les nouveaux dossiers Pixelcade.",
+              es: "MarqueeEngine reproduce marquees GIF animados/desplazables lock-free mediante ArcSwap (cero mutex/asignaciones en H-Core), los marquees ausentes se muestran en estilo arcade 3D bicolor en cualquier resolución y _catalog/_folders.txt habilita automáticamente las nuevas carpetas Pixelcade."
+            }
+          },
+          highlights: {
+            en: [
+              "NEW — Lock-Free Animated Pixelcade GIF Marquees (`MarqueeEngine` + `Config::marquee_frames`): Decodes multi-frame animated/scrolling GIFs onto pure black RGB (capped at 2048 frames, `>= 20 ms` delay floor) and renders lock-free on H-Core via `ArcSwap` with `EvictOnDeactivate` cleanup.",
+              "NEW — Full-Panel Bi-Color 3D Arcade Fallback Banner (`BaseRenderer` + `MessageEngine` + `FrontendSync`): Gold-to-fire (`#FFF5B8` / `#FFC400` / `#FF3800`) face with stepped crimson 3D extrusion and framing rails scaled to `128×32`, `256×64`, and TATE/YOKO panels with zero H-Core allocation.",
+              "NEW — Dynamic `_catalog/_folders.txt` Discovery (`DmdCache`): Honors local/offline folders first and refreshes `_catalog/_folders.txt` atomically with safe offline fallback."
+            ],
+            fr: [
+              "NEW — Marquees GIF Animés Pixelcade Lock-Free (`MarqueeEngine` + `Config::marquee_frames`) : Décode toutes les frames des GIF animés/défilants sur noir pur (borné à 2048 frames, plancher `>= 20 ms`) et rend sans mutex sur le H-Core via `ArcSwap` avec nettoyage `EvictOnDeactivate`.",
+              "NEW — Bannière Fallback Arcade 3D Bi-Couleur Plein Écran (`BaseRenderer` + `MessageEngine` + `FrontendSync`) : Dégradé or/feu (`#FFF5B8` / `#FFC400` / `#FF3800`) avec extrusion 3D cramoisie et rails d'encadrement adaptés au `128×32`, `256×64` et panneaux TATE/YOKO (zéro allocation H-Core).",
+              "NEW — Découverte Dynamique `_catalog/_folders.txt` (`DmdCache`) : Priorise les packs locaux/hors-ligne et synchronise `_catalog/_folders.txt` de manière atomique avec repli hors-ligne sûr."
+            ],
+            es: [
+              "NEW — Marquees GIF Animados Pixelcade Lock-Free (`MarqueeEngine` + `Config::marquee_frames`): Decodifica todos los fotogramas GIF sobre negro puro (límite 2048 fotogramas, mínimo `>= 20 ms`) y renderiza sin mutex en H-Core mediante `ArcSwap` con liberación `EvictOnDeactivate`.",
+              "NEW — Marquesina Fallback Arcade 3D Bicolor a Pantalla Completa (`BaseRenderer` + `MessageEngine` + `FrontendSync`): Degradado oro/fuego (`#FFF5B8` / `#FFC400` / `#FF3800`) con extrusión 3D carmesí y rieles escalados para `128×32`, `256×64` y paneles TATE/YOKO (cero asignaciones H-Core).",
+              "NEW — Descubrimiento Dinámico `_catalog/_folders.txt` (`DmdCache`): Prioriza packs locales/offline y sincroniza `_catalog/_folders.txt` atómicamente con respaldo seguro sin conexión."
+            ]
+          }
+        },
         {
           version: "v4.4.2",
           date: "2026-12-08",
@@ -2211,7 +2257,7 @@
           new_7d: 0,
           new_30d: 0,
           total_known: 0,
-          latest_version: "v4.4.2",
+          latest_version: "v4.4.3",
           latest_adoption_pct: 0,
           github_downloads_total: 0,
           github_latest_downloads: 0
@@ -2703,7 +2749,7 @@
       const totalKnown = Number(kpis.total_known || 0);
       const new30d = Number(kpis.new_30d || 0);
       const new7d = Number(kpis.new_7d || 0);
-      const latestVer = kpis.latest_version || "v4.4.2";
+      const latestVer = kpis.latest_version || "v4.4.3";
       const adoptionPct = Number(kpis.latest_adoption_pct || 0);
 
       document.getElementById("kpi-active-val").textContent = isLive ? String(active30d) : "—";

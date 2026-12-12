@@ -795,6 +795,10 @@ async fn post_message(
         .and_then(|v| v.as_u64())
         .unwrap_or(10) as u32;
 
+    let arcade_3d = body
+        .get("arcade_3d")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let payload = crate::engines::message::MessagePayload {
         text,
         color,
@@ -802,6 +806,7 @@ async fn post_message(
         direction,
         speed,
         timeout_seconds,
+        arcade_3d,
     };
     data.config.set_message_payload(Some(payload));
     HttpResponse::Ok().json(json!({"status": "ok"}))

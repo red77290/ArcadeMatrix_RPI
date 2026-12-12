@@ -83,12 +83,17 @@ pub fn read_e2e_sync_telemetry() -> E2eSyncTelemetry {
     e2e_telemetry().lock().clone()
 }
 
+#[cfg(test)]
 fn open_marquee_image(path: &std::path::Path) -> Option<image::RgbImage> {
     image::ImageReader::open(path)
         .ok()
         .and_then(|r| r.with_guessed_format().ok())
         .and_then(|r| r.decode().ok())
         .map(crate::engines::marquee::dynamic_image_to_rgb_on_black)
+}
+
+fn open_marquee_frames(path: &std::path::Path) -> Option<Vec<(image::RgbImage, Duration)>> {
+    crate::engines::marquee::decode_marquee_frames(path)
 }
 
 struct ReadySignalState {
@@ -1492,15 +1497,15 @@ pub fn handle_frontend_sync_payload(
 
     if is_system_event {
         if let Some(path) = dmd_cache.get_cached_system_path(&system) {
-            if let Some(img) = open_marquee_image(&path) {
+            if let Some(frames) = open_marquee_frames(&path) {
                 e2e_telemetry().lock().active_marquee_path = path.to_string_lossy().to_string();
-                config.set_marquee_image(Some(img));
+                config.set_marquee_frames(Some(frames));
                 config.set_forced_engine_mode(ForcedEngineMode::Marquee);
                 return;
             }
         }
 
-        config.set_marquee_image(None);
+        config.set_marquee_frames(None);
         let formatted_sys = format_game_name(&crate::core::dmd_cache::clean_system_name(&system));
         let clean_name = if formatted_sys.is_empty() {
             "Unknown".to_string()
@@ -1515,11 +1520,11 @@ pub fn handle_frontend_sync_payload(
             let cache_clone = Arc::clone(dmd_cache);
             std::thread::spawn(move || {
                 if let Some(path) = cache_clone.download_system_marquee(&system) {
-                    if let Some(img) = open_marquee_image(&path) {
+                    if let Some(frames) = open_marquee_frames(&path) {
                         if MQTT_REQUEST_ID.load(Ordering::Acquire) == req_id {
                             e2e_telemetry().lock().active_marquee_path =
                                 path.to_string_lossy().to_string();
-                            config_clone.set_marquee_image(Some(img));
+                            config_clone.set_marquee_frames(Some(frames));
                             config_clone.set_forced_engine_mode(ForcedEngineMode::Marquee);
                         }
                     }
@@ -1548,16 +1553,16 @@ pub fn handle_frontend_sync_payload(
         //    banner and attempt Pixelcade game marquee download (never falling back to system art).
         let mut marquee_shown = false;
         if let Some(path) = dmd_cache.get_cached_path(&system, &game) {
-            if let Some(img) = open_marquee_image(&path) {
+            if let Some(frames) = open_marquee_frames(&path) {
                 e2e_telemetry().lock().active_marquee_path = path.to_string_lossy().to_string();
-                config.set_marquee_image(Some(img));
+                config.set_marquee_frames(Some(frames));
                 config.set_forced_engine_mode(ForcedEngineMode::Marquee);
                 marquee_shown = true;
             }
         }
 
         if !marquee_shown {
-            config.set_marquee_image(None);
+            config.set_marquee_frames(None);
             let msg_payload = build_cyan_sync_banner(config, &clean_name);
             config.set_frontend_sync_banner(msg_payload);
 
@@ -1577,11 +1582,11 @@ pub fn handle_frontend_sync_payload(
                         &game_for_dl,
                         title_for_dl.as_deref(),
                     ) {
-                        if let Some(img) = open_marquee_image(&path) {
+                        if let Some(frames) = open_marquee_frames(&path) {
                             if MQTT_REQUEST_ID.load(Ordering::Acquire) == req_id {
                                 e2e_telemetry().lock().active_marquee_path =
                                     path.to_string_lossy().to_string();
-                                config_clone.set_marquee_image(Some(img));
+                                config_clone.set_marquee_frames(Some(frames));
                                 config_clone.set_forced_engine_mode(ForcedEngineMode::Marquee);
                             }
                         }
@@ -3282,6 +3287,84 @@ mod tests {
             "fr",
         );
         assert!(payload_without_sig.get("if_none_match_sig").is_none());
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_animated_pixelcade_gif_marquee_plays_all_frames() {
+        use crate::core::engine_contract::{Engine, EngineContext};
+        use crate::engines::marquee::MarqueeEngine;
+        use image::codecs::gif::GifEncoder;
+        use image::{Delay, Frame, Rgba, RgbaImage};
+
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "arcadematrix_anim_marquee_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+
+        let gif_path = tmp_dir.join("scroll_marquee.gif");
+        {
+            let f = std::fs::File::create(&gif_path).unwrap();
+            let mut enc = GifEncoder::new(f);
+            let f0 = RgbaImage::from_pixel(4, 2, Rgba([255, 0, 0, 255]));
+            let f1 = RgbaImage::from_pixel(4, 2, Rgba([0, 255, 0, 255]));
+            enc.encode_frame(Frame::from_parts(
+                f0,
+                0,
+                0,
+                Delay::from_numer_denom_ms(30, 1),
+            ))
+            .unwrap();
+            enc.encode_frame(Frame::from_parts(
+                f1,
+                0,
+                0,
+                Delay::from_numer_denom_ms(30, 1),
+            ))
+            .unwrap();
+        }
+
+        let frames = open_marquee_frames(&gif_path).expect("decoded animated GIF frames");
+        assert_eq!(frames.len(), 2, "must decode all frames of scrolling GIF");
+
+        let cfg = Arc::new(Config::new(tmp_dir.join("config.json")));
+        cfg.set_marquee_frames(Some(frames));
+        assert!(cfg.image_obj.lock().is_some());
+
+        let mut engine = MarqueeEngine::new();
+        engine.activate();
+
+        let mut surface = MockSurface::new(4, 2);
+        {
+            let mut ctx = EngineContext {
+                surface: &mut surface,
+                config: &cfg,
+            };
+            engine.update(&mut ctx);
+            assert!(
+                engine.is_realtime(),
+                "multi-frame FrontendSync GIF must report realtime"
+            );
+            engine.render(&mut ctx);
+        }
+        assert_eq!(engine.sync_frame_index, 0);
+
+        // Advance past frame 0 delay (30ms) and verify frame 1 becomes active
+        std::thread::sleep(Duration::from_millis(45));
+        {
+            let mut ctx = EngineContext {
+                surface: &mut surface,
+                config: &cfg,
+            };
+            engine.update(&mut ctx);
+            assert_eq!(engine.sync_frame_index, 1);
+            assert!(engine.has_new_frame());
+            engine.render(&mut ctx);
+            assert_eq!(engine.sync_last_drawn_frame, Some(1));
+        }
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }

@@ -752,6 +752,7 @@ pub struct Config {
     pub system_lang_code: AtomicU8,
     pub producer_snapshot: ArcSwap<ProducerSnapshot>,
     pub image_obj: Mutex<Option<image::RgbImage>>,
+    pub marquee_frames: ArcSwap<Option<Arc<Vec<(image::RgbImage, std::time::Duration)>>>>,
     pub image_generation: AtomicU64,
     pub settings: RwLock<ConfigSettings>,
 }
@@ -997,6 +998,7 @@ impl Config {
             system_lang_code: AtomicU8::new(initial_lang_code),
             producer_snapshot: ArcSwap::from_pointee(ProducerSnapshot::default()),
             image_obj: Mutex::new(None),
+            marquee_frames: ArcSwap::from_pointee(None),
             image_generation: AtomicU64::new(0),
             settings: RwLock::new(settings),
         };
@@ -1008,10 +1010,38 @@ impl Config {
         cfg
     }
 
-    /// Updates the dynamic marquee image and bumps `image_generation` so `MarqueeEngine` re-renders immediately.
+    /// Updates the dynamic marquee image (single static frame) and bumps `image_generation`.
     pub fn set_marquee_image(&self, img: Option<image::RgbImage>) {
-        *self.image_obj.lock() = img;
+        match img {
+            Some(frame) => {
+                self.set_marquee_frames(Some(vec![(frame, std::time::Duration::from_secs(3600))]));
+            }
+            None => {
+                self.set_marquee_frames(None);
+            }
+        }
+    }
+
+    /// Updates the dynamic marquee media (static PNG or multi-frame animated/scrolling GIF)
+    /// lock-free for `MarqueeEngine` while keeping `image_obj` synced with frame 0.
+    pub fn set_marquee_frames(&self, frames: Option<Vec<(image::RgbImage, std::time::Duration)>>) {
+        match frames {
+            Some(list) if !list.is_empty() => {
+                *self.image_obj.lock() = Some(list[0].0.clone());
+                self.marquee_frames.store(Arc::new(Some(Arc::new(list))));
+            }
+            _ => {
+                *self.image_obj.lock() = None;
+                self.marquee_frames.store(Arc::new(None));
+            }
+        }
         self.image_generation.fetch_add(1, Ordering::Release);
+    }
+
+    /// Lock-free read of the current FrontendSync marquee frames (zero heap allocation).
+    pub fn load_marquee_frames(&self) -> Option<Arc<Vec<(image::RgbImage, std::time::Duration)>>> {
+        let guard = self.marquee_frames.load();
+        guard.as_ref().as_ref().map(Arc::clone)
     }
 
     /// Atomically updates and publishes a forced engine mode in a lock-free snapshot.

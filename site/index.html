@@ -1531,7 +1531,7 @@
         <div class="kpi-card">
           <div class="kpi-label" data-i18n="kpi_adoption">Latest Release Adoption</div>
           <div class="kpi-value" id="kpi-adoption-val">—</div>
-          <div class="kpi-sub" id="kpi-latest-ver">Latest: v4.4.3</div>
+          <div class="kpi-sub" id="kpi-latest-ver">Latest: v4.4.4</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label" data-i18n="kpi_arch">64-bit (aarch64) OS Share</div>
@@ -1875,8 +1875,51 @@
 
     const FALLBACK_POSTS = {
       project: "rpi",
-      latest_version: "v4.4.3",
+      latest_version: "v4.4.4",
       posts: [
+        {
+          version: "v4.4.4",
+          date: "2026-12-12",
+          tags: ["FIX", "NEW"],
+          media: "changelog/media/rpi-agenda-celebration.svg",
+          release_url: "https://github.com/red77290/ArcadeMatrix_RPI/releases/tag/v4.4.4",
+          title: {
+            en: "Clickable Update Notifications & Instant Post-Upgrade Cloudflare Telemetry",
+            fr: "Notification Cliquable de Mise à Jour & Télémétrie Post-MAJ Cloudflare Fiabilisée",
+            es: "Notificación Clicable de Actualización y Telemetría Post-Actualización Cloudflare Fiable"
+          },
+          summary: {
+            en: "Fixes the 12-hour OTA check-in cooldown that skipped reporting firmware upgrades to Cloudflare stats after a pre-update check, and adds a clickable localized (EN/FR/ES) update notification toast at WebUI startup redirecting straight to System -> Updates.",
+            fr: "Corrige le verrou de 12 h qui empêchait de remonter la nouvelle version aux stats Cloudflare après une mise à jour, et ajoute une notification toast cliquable (EN/FR/ES) à l'ouverture de la WebUI qui redirige directement vers Système -> Mises à jour.",
+            es: "Corrige el temporizador de 12 h que impedía reportar actualizaciones de versión a las estadísticas de Cloudflare, y añade una notificación clicable (EN/FR/ES) al abrir la WebUI que redirige directamente a Sistema -> Actualizaciones."
+          },
+          before_after: {
+            before: {
+              en: "Clicking Check for Updates before upgrading set a 12-hour timestamp lock unaware of version changes, and silent startup update checks only toggled a small sidebar badge without a clickable toast notification.",
+              fr: "Cliquer sur Vérifier les mises à jour avant une MAJ posait un verrou de 12 h aveugle au changement de version, et la vérification silencieuse n'affichait qu'un discret badge latéral sans notification cliquable.",
+              es: "Comprobar actualizaciones antes de actualizar activaba un bloqueo de 12 h sin detectar cambios de versión, y la comprobación silenciosa solo mostraba una pequeña insignia lateral sin aviso clicable."
+            },
+            after: {
+              en: "Stores am_last_ota_auto_check_ver only after a successful Worker check-in so any version upgrade reports immediately on the first WebUI load, and shows a clickable EN/FR/ES update toast jumping directly to System -> Updates.",
+              fr: "Enregistre am_last_ota_auto_check_ver uniquement après un check-in Worker réussi afin que tout changement de version remonte immédiatement, et affiche un toast cliquable EN/FR/ES redirigeant directement vers Système -> Mises à jour.",
+              es: "Guarda am_last_ota_auto_check_ver solo tras un check-in exitoso del Worker para reportar cualquier cambio de versión al instante, y muestra un aviso clicable EN/FR/ES hacia Sistema -> Actualizaciones."
+            }
+          },
+          highlights: {
+            en: [
+              "FIX — Version-Aware OTA Check-In (`app.js`): Tracks `am_last_ota_auto_check_ver` alongside `am_last_ota_auto_check_ts` (updated only on Worker HTTP 200) so post-upgrade WebUI loads bypass the 12h cooldown immediately.",
+              "NEW — Clickable Update Notification (`toast.js` + `app.js` + `i18n.js`): Localized EN/FR/ES startup toast redirecting directly to `System -> Updates` with the 1-click install button pre-loaded (full parity with ESP32 `v4.3.24`)."
+            ],
+            fr: [
+              "FIX — Check-In OTA Sensible à la Version (`app.js`) : Suit `am_last_ota_auto_check_ver` avec `am_last_ota_auto_check_ts` (enregistrés uniquement sur HTTP 200 du Worker) pour contourner le verrou de 12 h dès qu'une nouvelle version est détectée.",
+              "NEW — Notification Cliquable de Mise à Jour (`toast.js` + `app.js` + `i18n.js`) : Toast cliquable EN/FR/ES à l'ouverture redirigeant directement vers `Système -> Mises à jour` avec le bouton d'installation prêt (parité ESP32 `v4.3.24`)."
+            ],
+            es: [
+              "FIX — Check-In OTA Consciente de Versión (`app.js`): Registra `am_last_ota_auto_check_ver` junto a `am_last_ota_auto_check_ts` (solo tras HTTP 200 del Worker) para omitir el bloqueo de 12 h al cambiar de versión.",
+              "NEW — Notificación Clicable de Actualización (`toast.js` + `app.js` + `i18n.js`): Aviso clicable EN/FR/ES al abrir la WebUI que redirige a `Sistema -> Actualizaciones` con el botón de instalación listo (paridad ESP32 `v4.3.24`)."
+            ]
+          }
+        },
         {
           version: "v4.4.3",
           date: "2026-12-12",
@@ -2257,7 +2300,7 @@
           new_7d: 0,
           new_30d: 0,
           total_known: 0,
-          latest_version: "v4.4.3",
+          latest_version: "v4.4.4",
           latest_adoption_pct: 0,
           github_downloads_total: 0,
           github_latest_downloads: 0
@@ -2749,7 +2792,7 @@
       const totalKnown = Number(kpis.total_known || 0);
       const new30d = Number(kpis.new_30d || 0);
       const new7d = Number(kpis.new_7d || 0);
-      const latestVer = kpis.latest_version || "v4.4.3";
+      const latestVer = kpis.latest_version || "v4.4.4";
       const adoptionPct = Number(kpis.latest_adoption_pct || 0);
 
       document.getElementById("kpi-active-val").textContent = isLive ? String(active30d) : "—";

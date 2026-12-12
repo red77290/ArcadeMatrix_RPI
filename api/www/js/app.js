@@ -53,6 +53,11 @@ window.switchSystemTab = function(tabId) {
   if (pane) pane.classList.add('active');
 };
 
+window.openOtaUpdateScreen = function() {
+  switchPage('system');
+  window.switchSystemTab('ota');
+};
+
 window.switchMqttSubTab = function(sub) {
   const container = document.getElementById('sys-tab-mqtt');
   if (!container) return;
@@ -440,7 +445,10 @@ function initOta() {
         sidebarOtaBadge.style.display = 'inline-block';
         sidebarOtaBadge.textContent = `⬆ v${data.latest_version}`;
       }
-      if (!isSilent) {
+      if (isSilent) {
+        const msg = t('ota_update_toast', '🎉 Update v{ver} available — click to update').replace('{ver}', data.latest_version);
+        window.showToast(msg, 'info', { duration: 9000, onClick: window.openOtaUpdateScreen });
+      } else {
         window.showToast(`🎉 New update v${data.latest_version} available!`, 'success');
       }
     } else {
@@ -530,9 +538,9 @@ function initOta() {
     return c.pre.num < l.pre.num;
   }
 
-  async function checkOtaUpdateViaWebClient(sendMetrics = true) {
-    const verInfo = await API.getVersion();
-    const currentVersion = String(verInfo.version || '0.0.0').replace(/^[vV]/, '');
+  async function checkOtaUpdateViaWebClient(sendMetrics = true, prefetchedVerInfo = null) {
+    const verInfo = prefetchedVerInfo || await API.getVersion();
+    const currentVersion = String(verInfo.version || '0.0.0').trim().replace(/^[vV]/, '');
     const currentArch = String(verInfo.arch || 'aarch64');
     const installId = sendMetrics ? resolveInstallUuid(verInfo.install_id) : '';
     const qs = new URLSearchParams({ p: 'rpi' });
@@ -551,7 +559,15 @@ function initOta() {
       });
       if (wRes.ok) {
         const parsed = await wRes.json();
-        if (Array.isArray(parsed) && parsed.length > 0) releases = parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          releases = parsed;
+          if (installId && currentVersion && currentVersion !== '0.0.0' && currentVersion !== '--') {
+            try {
+              localStorage.setItem('am_last_ota_auto_check_ts', String(Date.now()));
+              localStorage.setItem('am_last_ota_auto_check_ver', currentVersion);
+            } catch (_) {}
+          }
+        }
       }
     } catch (_) {}
 
@@ -606,13 +622,16 @@ function initOta() {
   window.runSilentOtaAutoCheck = async (force = false) => {
     const autoEnabled = window.__sysConfig?.system?.ota_auto_check !== false;
     if (!force && !autoEnabled) return;
-    const now = Date.now();
-    const lastTs = parseInt(localStorage.getItem('am_last_ota_auto_check_ts') || '0', 10) || 0;
-    const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
-    if (!force && (now - lastTs) < TWELVE_HOURS_MS) return;
     try {
-      localStorage.setItem('am_last_ota_auto_check_ts', String(now));
-      const data = await checkOtaUpdateViaWebClient(autoEnabled);
+      const verInfo = await API.getVersion();
+      const curVer = String(verInfo?.version || '').trim().replace(/^[vV]/, '');
+      const now = Date.now();
+      const lastTs = parseInt(localStorage.getItem('am_last_ota_auto_check_ts') || '0', 10) || 0;
+      const lastVer = String(localStorage.getItem('am_last_ota_auto_check_ver') || '').trim().replace(/^[vV]/, '');
+      const versionChanged = Boolean(curVer && curVer !== '--' && curVer !== lastVer);
+      const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
+      if (!force && !versionChanged && (now - lastTs) < TWELVE_HOURS_MS) return;
+      const data = await checkOtaUpdateViaWebClient(autoEnabled, verInfo);
       applyOtaCheckResponse(data, true);
     } catch (_) {}
   };
@@ -626,7 +645,6 @@ function initOta() {
       try {
         const autoEnabled = window.__sysConfig?.system?.ota_auto_check !== false;
         const data = await checkOtaUpdateViaWebClient(autoEnabled);
-        localStorage.setItem('am_last_ota_auto_check_ts', String(Date.now()));
         applyOtaCheckResponse(data, false);
       } catch (err) {
         window.showToast(`❌ Failed to check updates: ${err.message || err.status}`, 'error');

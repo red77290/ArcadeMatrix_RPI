@@ -111,7 +111,7 @@ Verifica la paridad documental y la validez de las claves de `config.json` en to
 Valida que los artefactos de lanzamiento y scripts de instalación (`Cargo.toml`, `autoInstall.sh`, `config.json`, `README*.md`) estén presentes y bien formados antes de publicar una versión.
 
 ### `test_companion_sync.py`
-Suite de pruebas herméticas en Python 3 stdlib para `tools/arcadematrix_companion_sync.py`. Verifica la descompresión de `_HI2TXT_CATALOG_B85` (`< 15 ms`, `>= 2.500` ROMs), la decodificación `combined` / `separate` / `score_only` / enteros binarios escalados, la tolerancia entre cores `±1..8 B`, la no regresión de NVRAM Neo-Geo M68000 byte-swapped, el descubrimiento MAME Lua `hiscore/` + ordenación por `st_mtime`, y el flujo completo `start` -> `stop` de celebración de récords.
+Suite de pruebas herméticas en Python 3 stdlib para `tools/arcadematrix_companion_sync.py` y `tools/arcadematrix_daemon.py`. Verifica la descompresión de `_HI2TXT_CATALOG_B85` (`< 15 ms`, `>= 2.500` ROMs), la decodificación `combined` / `separate` / `score_only` / enteros binarios escalados, la tolerancia entre cores `±1..8 B`, la no regresión de NVRAM Neo-Geo M68000 byte-swapped, el descubrimiento MAME Lua `hiscore/` + `.nvm` / `.sav` Neo-Geo de MiSTer FPGA en vivo, el analizador RetroAchievements `odelot/Main_MiSTer` en solo lectura, la taxonomía de cores MiSTer y el parcheo de `MiSTer.ini` / `user-startup.sh`.
 **Uso**: `python3 scripts/test_companion_sync.py`
 
 ### `package_tools.py`
@@ -119,5 +119,5 @@ Valida y empaqueta todas las herramientas complementarias de PC y consolas de `t
 **Uso**: `python3 scripts/package_tools.py [--verify-only] [--output ArcadeMatrix-tools.zip]`
 
 ### `test_tools_e2e.py`
-Suite hermética de validación End-to-End (E2E) para `ArcadeMatrix-tools.zip`. Empaqueta y descomprime el archivo independiente en un entorno aislado, comprueba permisos `0755` + saltos LF + sintaxis `sh -n` / `bash -n`, levanta servidores locales HTTP (`/api/mqtt/broker-target`) y TCP MQTT v3.1.1, y valida `tools/install.sh` + `tools/install.ps1` (con `pwsh` cuando está disponible) sobre consolas SSH simuladas Batocera, Recalbox y RetroPie (integridad SHA-256 byte a byte de `arcadematrix_companion_sync.py`, eventos MQTT `sync_meta` / `celebrate` en vivo y demonio + watchdog), además de `tools/mugen_extractor/mugen_extractor.py`.
+Suite hermética de validación End-to-End (E2E) para `ArcadeMatrix-tools.zip`. Empaqueta y descomprime el archivo independiente en un entorno aislado, comprueba permisos `0755` + saltos LF + sintaxis `sh -n` / `bash -n`, levanta servidores locales HTTP (`/api/mqtt/broker-target`) y TCP MQTT v3.1.1, y valida `tools/install.sh` + `tools/install.ps1` (con `pwsh` cuando está disponible) sobre consolas SSH simuladas Batocera, Recalbox, RetroPie y MiSTer FPGA (integridad SHA-256 byte a byte de `arcadematrix_companion_sync.py`, parcheo de `MiSTer.ini` / `user-startup.sh`, navegación OSD `.mra`/`.mgl`/SAM, eventos MQTT `sync_meta` / `celebrate` `.hi` y `.nvm` en vivo y demonio + watchdog), además de `tools/mugen_extractor/mugen_extractor.py`.
 **Uso**: `python3 scripts/test_tools_e2e.py`

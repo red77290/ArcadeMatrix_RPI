@@ -12,6 +12,7 @@ set -uo pipefail
 RECALBOX_PASS="recalboxroot"
 BATOCERA_PASS="linux"
 RETROPIE_PASS="raspberry"
+MISTER_PASS="1"
 SSH_MUX_SOCK="/tmp/am_ssh_$$"
 SSH_OPTS=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o GlobalKnownHostsFile=/dev/null -o CheckHostIP=no -o LogLevel=ERROR -o ConnectTimeout=6)
 
@@ -97,11 +98,11 @@ PYEOF
 
 echo "=============================================="
 echo " ArcadeMatrix Gaming OS Daemon Installer"
-echo " (Recalbox / Batocera / RetroPie)"
+echo " (Recalbox / Batocera / RetroPie / MiSTer FPGA)"
 echo "=============================================="
 echo
 
-read -rp "IP address of your Console (Recalbox/Batocera/RetroPie): " RAW_TARGET_IP
+read -rp "IP address of your Console (Recalbox/Batocera/RetroPie/MiSTer FPGA): " RAW_TARGET_IP
 TARGET_IP="$(normalize_host_input "$RAW_TARGET_IP")"
 assert_safe_host "$TARGET_IP" "Target Console IP address"
 
@@ -126,13 +127,14 @@ echo "  1) Auto-Detect"
 echo "  2) Recalbox"
 echo "  3) Batocera"
 echo "  4) RetroPie"
+echo "  5) MiSTer FPGA"
 read -rp "Choice [1]: " OS_CHOICE
 OS_CHOICE="${OS_CHOICE:-1}"
 OS_CHOICE="$(printf '%s' "$OS_CHOICE" | tr -d '[:space:]')"
 case "$OS_CHOICE" in
-    1|2|3|4) ;;
+    1|2|3|4|5) ;;
     *)
-        echo "ERROR: Invalid OS choice '$OS_CHOICE'. Expected 1, 2, 3, or 4." >&2
+        echo "ERROR: Invalid OS choice '$OS_CHOICE'. Expected 1, 2, 3, 4, or 5." >&2
         exit 1
         ;;
 esac
@@ -176,7 +178,9 @@ scp_run() {
 
 detect_system() {
     local user="$1" password="$2"
-    if ssh_run "$user" "$password" "test -d /opt/retropie" 2>/dev/null; then
+    if ssh_run "$user" "$password" "test -f /media/fat/MiSTer -o -d /media/fat/_Arcade" 2>/dev/null; then
+        echo "mister"
+    elif ssh_run "$user" "$password" "test -d /opt/retropie" 2>/dev/null; then
         echo "retropie"
     elif ssh_run "$user" "$password" "test -d /userdata/system" 2>/dev/null; then
         echo "batocera"
@@ -197,6 +201,8 @@ elif [ "$OS_CHOICE" = "3" ]; then
     SYSTEM="batocera"
 elif [ "$OS_CHOICE" = "4" ]; then
     SYSTEM="retropie"
+elif [ "$OS_CHOICE" = "5" ]; then
+    SYSTEM="mister"
 fi
 
 if [ -n "$CUSTOM_USER" ] || [ -n "$CUSTOM_PASS" ]; then
@@ -213,6 +219,8 @@ if [ -n "$CUSTOM_USER" ] || [ -n "$CUSTOM_PASS" ]; then
         PASSWORD="$RETROPIE_PASS"
     elif [ "$SYSTEM" = "batocera" ]; then
         PASSWORD="$BATOCERA_PASS"
+    elif [ "$SYSTEM" = "mister" ]; then
+        PASSWORD="$MISTER_PASS"
     else
         PASSWORD="$RECALBOX_PASS"
     fi
@@ -234,8 +242,11 @@ else
     elif [ "$SYSTEM" = "recalbox" ]; then
         ACTIVE_USER="root"
         PASSWORD="$RECALBOX_PASS"
+    elif [ "$SYSTEM" = "mister" ]; then
+        ACTIVE_USER="root"
+        PASSWORD="$MISTER_PASS"
     else
-        echo "Trying Recalbox / Batocera / RetroPie defaults..."
+        echo "Trying Recalbox / Batocera / MiSTer FPGA / RetroPie defaults..."
         if ssh_run "root" "$RECALBOX_PASS" "test -d /recalbox/share" 2>/dev/null; then
             SYSTEM="recalbox"
             ACTIVE_USER="root"
@@ -244,6 +255,10 @@ else
             SYSTEM="batocera"
             ACTIVE_USER="root"
             PASSWORD="$BATOCERA_PASS"
+        elif ssh_run "root" "$MISTER_PASS" "test -f /media/fat/MiSTer -o -d /media/fat/_Arcade" 2>/dev/null; then
+            SYSTEM="mister"
+            ACTIVE_USER="root"
+            PASSWORD="$MISTER_PASS"
         elif ssh_run "pi" "$RETROPIE_PASS" "test -d /opt/retropie" 2>/dev/null; then
             SYSTEM="retropie"
             ACTIVE_USER="pi"
@@ -282,6 +297,8 @@ if [ "$ACTION" = "2" ]; then
         LOG_PATH="/recalbox/share/userscripts/daemon.log"
     elif [ "$SYSTEM" = "batocera" ]; then
         LOG_PATH="/userdata/system/scripts/daemon.log"
+    elif [ "$SYSTEM" = "mister" ]; then
+        LOG_PATH="/tmp/arcadematrix_daemon.log"
     else
         LOG_PATH="/opt/retropie/configs/all/daemon.log"
     fi
@@ -571,6 +588,51 @@ RCEOF
             exit 1
         fi
     ' || { echo "ERROR: ArcadeMatrix daemon failed to start on RetroPie!" >&2; exit 1; }
+
+elif [ "$SYSTEM" = "mister" ]; then
+    TARGET_DIR="/media/fat/Scripts/.arcadematrix"
+    echo "Cleaning up any previous MiSTer FPGA install..."
+    ssh_run "$ACTIVE_USER" "$PASSWORD" '
+        [ -f /media/fat/Scripts/.arcadematrix/arcadematrix_launcher.sh ] && sh /media/fat/Scripts/.arcadematrix/arcadematrix_launcher.sh stop >/dev/null 2>&1 || true
+        _pfx="/tmp/arcadematrix_"
+        touch "${_pfx}daemon.stop"
+        for _pf in "${_pfx}supervisor.pid" "${_pfx}daemon.pid"; do
+            if [ -f "$_pf" ]; then
+                _kp=$(cat "$_pf" 2>/dev/null || true)
+                if [ -n "$_kp" ] && [ "$_kp" != "$$" ] && [ "$_kp" != "$PPID" ]; then
+                    kill -9 "$_kp" 2>/dev/null || true
+                fi
+            fi
+        done
+        rm -f "${_pfx}daemon.pid" "${_pfx}supervisor.pid" "${_pfx}daemon.lock" || true
+        mkdir -p /media/fat/Scripts/.arcadematrix /media/fat/linux
+    ' || { echo "ERROR: Cleanup step failed on MiSTer FPGA!" >&2; exit 1; }
+
+    echo "Uploading MiSTer FPGA daemon, companion sync & watchdog (topic: $TOPIC)..."
+    scp_run "$ACTIVE_USER" "$PASSWORD" "$TMP_DIR/arcadematrix_daemon.py" "$TARGET_DIR/arcadematrix_daemon.py" || { echo "SCP failed!"; exit 1; }
+    scp_run "$ACTIVE_USER" "$PASSWORD" "$TMP_DIR/arcadematrix_companion_sync.py" "$TARGET_DIR/arcadematrix_companion_sync.py" || { echo "SCP failed!"; exit 1; }
+    scp_run "$ACTIVE_USER" "$PASSWORD" "$SCRIPT_DIR/arcadematrix_launcher(permanent).sh" "$TARGET_DIR/arcadematrix_launcher.sh" || { echo "SCP failed!"; exit 1; }
+
+    echo "Configuring MiSTer.ini (log_file_entry=1), user-startup.sh & starting daemon live..."
+    ssh_run "$ACTIVE_USER" "$PASSWORD" '
+        chmod 755 /media/fat/Scripts/.arcadematrix/arcadematrix_daemon.py \
+                  /media/fat/Scripts/.arcadematrix/arcadematrix_companion_sync.py \
+                  /media/fat/Scripts/.arcadematrix/arcadematrix_launcher.sh 2>/dev/null || true
+        python3 /media/fat/Scripts/.arcadematrix/arcadematrix_daemon.py --setup-mister || exit 1
+        rm -f /tmp/arcadematrix_daemon.stop
+        : > /tmp/arcadematrix_daemon.log
+        sh /media/fat/Scripts/.arcadematrix/arcadematrix_launcher.sh start
+        sync
+        sleep 0.8
+        _dpid=$(cat /tmp/arcadematrix_daemon.pid 2>/dev/null || true)
+        if [ -n "$_dpid" ] && kill -0 "$_dpid" 2>/dev/null; then
+            echo "  MiSTer Daemon PID $_dpid active."
+        else
+            echo "  ERROR: MiSTer Daemon PID not running!" >&2
+            cat /tmp/arcadematrix_daemon.log 2>/dev/null || true
+            exit 1
+        fi
+    ' || { echo "ERROR: ArcadeMatrix daemon failed to start on MiSTer FPGA!" >&2; exit 1; }
 fi
 
 echo

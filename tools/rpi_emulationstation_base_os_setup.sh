@@ -1,13 +1,15 @@
 #!/bin/bash
 # ==============================================================================
 # ArcadeMatrix - Gaming Console MQTT Setup Script
-# (RUN DIRECTLY ON THE CONSOLE: Recalbox, Batocera, or RetroPie)
+# (RUN DIRECTLY ON THE CONSOLE: Recalbox, Batocera, RetroPie, or MiSTer FPGA)
 # ==============================================================================
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 echo "=============================================================================="
 echo " ArcadeMatrix - Gaming Console MQTT Setup Script"
-echo " (Recalbox / Batocera / RetroPie)"
+echo " (Recalbox / Batocera / RetroPie / MiSTer FPGA)"
 echo "=============================================================================="
 echo
 
@@ -23,6 +25,7 @@ echo "  1) Auto-detect"
 echo "  2) Recalbox"
 echo "  3) Batocera"
 echo "  4) RetroPie"
+echo "  5) MiSTer FPGA"
 read -rp "Choice [1]: " OS_CHOICE
 OS_CHOICE=${OS_CHOICE:-1}
 
@@ -33,8 +36,12 @@ elif [ "$OS_CHOICE" = "3" ]; then
     SYSTEM="batocera"
 elif [ "$OS_CHOICE" = "4" ]; then
     SYSTEM="retropie"
+elif [ "$OS_CHOICE" = "5" ]; then
+    SYSTEM="mister"
 else
-    if [ -d "/opt/retropie" ]; then
+    if [ -f "/media/fat/MiSTer" ] || [ -d "/media/fat/_Arcade" ]; then
+        SYSTEM="mister"
+    elif [ -d "/opt/retropie" ]; then
         SYSTEM="retropie"
     elif [ -d "/userdata/system" ]; then
         SYSTEM="batocera"
@@ -974,14 +981,52 @@ EOF
     fi
 
     nohup python3 /opt/retropie/configs/all/arcadematrix_daemon.py > /opt/retropie/configs/all/daemon.log 2>&1 &
+
+elif [ "$SYSTEM" = "mister" ]; then
+    SRC_TOOL_DIR=""
+    if [ -f "$SCRIPT_DIR/arcadematrix_daemon.py" ]; then
+        SRC_TOOL_DIR="$SCRIPT_DIR"
+    elif [ -f "$SCRIPT_DIR/recalbox_daemon/arcadematrix_daemon.py" ]; then
+        SRC_TOOL_DIR="$SCRIPT_DIR/recalbox_daemon"
+    else
+        echo "Error: Companion scripts (arcadematrix_daemon.py) not found next to this script." >&2
+        echo "Extract the full ArcadeMatrix-tools.zip folder or run install.sh / install.ps1 from your PC/Mac." >&2
+        exit 1
+    fi
+
+    TARGET_DIR="/media/fat/Scripts/.arcadematrix"
+    [ -f "$TARGET_DIR/arcadematrix_launcher.sh" ] && sh "$TARGET_DIR/arcadematrix_launcher.sh" stop >/dev/null 2>&1 || true
+    mkdir -p "$TARGET_DIR" /media/fat/linux
+
+    python3 - "$SRC_TOOL_DIR" "$TARGET_DIR" "$DMD_HOST" "$TOPIC" << 'PYEOF'
+import os, sys
+src_dir, dst_dir, dmd_ip, topic = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+for src_name, dst_name in (
+    ("arcadematrix_daemon.py", "arcadematrix_daemon.py"),
+    ("arcadematrix_companion_sync.py", "arcadematrix_companion_sync.py"),
+    ("arcadematrix_launcher(permanent).sh", "arcadematrix_launcher.sh"),
+):
+    with open(os.path.join(src_dir, src_name), "rb") as rf:
+        txt = rf.read().decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    txt = txt.replace("{{DMD_HOST}}", dmd_ip).replace("{{BROKER}}", dmd_ip).replace("{{TOPIC}}", topic)
+    out_p = os.path.join(dst_dir, dst_name)
+    with open(out_p, "wb") as wf:
+        wf.write(txt.encode("utf-8"))
+    os.chmod(out_p, 0o755)
+PYEOF
+
+    python3 "$TARGET_DIR/arcadematrix_daemon.py" --setup-mister
+    rm -f /tmp/arcadematrix_daemon.stop
+    : > /tmp/arcadematrix_daemon.log
+    sh "$TARGET_DIR/arcadematrix_launcher.sh" start
 fi
 
 echo
 echo "=============================================================================="
 echo "SUCCESS! ArcadeMatrix daemon installed for $SYSTEM on topic $TOPIC."
-if [ "$SYSTEM" != "retropie" ]; then
+if [ "$SYSTEM" != "retropie" ] && [ "$SYSTEM" != "mister" ]; then
     echo "A system reboot is required. Run 'reboot' to apply."
 else
-    echo "The daemon is now running in the background!"
+    echo "The daemon is now running in the background (no reboot required)!"
 fi
 echo "=============================================================================="

@@ -85,6 +85,7 @@ pub struct DmdCache {
     negative_cache: Mutex<HashSet<String>>,
     catalog_cache: Mutex<HashMap<String, Arc<Vec<String>>>>,
     missing_catalogs: Mutex<HashSet<String>>,
+    available_folders: Mutex<Option<Arc<HashSet<String>>>>,
     http_client: reqwest::blocking::Client,
     system_mappings: HashMap<String, Vec<String>>,
 }
@@ -204,6 +205,7 @@ impl DmdCache {
             negative_cache: Mutex::new(negative_cache),
             catalog_cache: Mutex::new(HashMap::new()),
             missing_catalogs: Mutex::new(HashSet::new()),
+            available_folders: Mutex::new(None),
             http_client,
             system_mappings,
         }
@@ -453,11 +455,11 @@ impl DmdCache {
         let secondary_folder = get_secondary_pixelcade_folder(system);
 
         let mut folders_to_search: Vec<String> = Vec::with_capacity(2);
-        if !is_known_empty_pixelcade_folder(&primary_folder) {
+        if !self.is_folder_known_absent(&primary_folder) {
             folders_to_search.push(primary_folder);
         }
         if let Some(sec) = secondary_folder {
-            if !is_known_empty_pixelcade_folder(sec)
+            if !self.is_folder_known_absent(sec)
                 && !folders_to_search
                     .iter()
                     .any(|f| f.eq_ignore_ascii_case(sec))
@@ -657,8 +659,98 @@ impl DmdCache {
         }
     }
 
+    fn ensure_available_folders(&self) -> Option<Arc<HashSet<String>>> {
+        if let Some(existing) = self.available_folders.lock().clone() {
+            return Some(existing);
+        }
+
+        let catalog_dir = self.cache_dir.join("_catalog");
+        let local_folders_path = catalog_dir.join("_folders.txt");
+        let mut disk_candidates = vec![local_folders_path.clone()];
+        for root in self.offline_pack_search_roots() {
+            disk_candidates.push(root.join("pixelcade").join("_catalog").join("_folders.txt"));
+        }
+        for cand in &disk_candidates {
+            if cand.is_file() {
+                if let Ok(raw) = fs::read_to_string(cand) {
+                    let parsed: HashSet<String> = parse_catalog_lines(&raw)
+                        .into_iter()
+                        .map(|s| s.to_ascii_lowercase())
+                        .collect();
+                    if !parsed.is_empty() {
+                        let arc = Arc::new(parsed);
+                        *self.available_folders.lock() = Some(Arc::clone(&arc));
+                        return Some(arc);
+                    }
+                }
+            }
+        }
+
+        let url =
+            "https://raw.githubusercontent.com/red77290/pixelcade/master/_catalog/_folders.txt";
+        if let Ok(resp) = self
+            .http_client
+            .get(url)
+            .header("User-Agent", "ArcadeMatrix-RPI")
+            .send()
+        {
+            if resp.status().is_success() {
+                if let Ok(bytes) = resp.bytes() {
+                    if bytes.len() <= MAX_CATALOG_BYTES {
+                        let text = String::from_utf8_lossy(&bytes);
+                        let parsed: HashSet<String> = parse_catalog_lines(&text)
+                            .into_iter()
+                            .map(|s| s.to_ascii_lowercase())
+                            .collect();
+                        if !parsed.is_empty() {
+                            let _ = fs::create_dir_all(&catalog_dir);
+                            let tmp = catalog_dir.join("_folders.tmp");
+                            if let Ok(mut f) = File::create(&tmp) {
+                                if f.write_all(&bytes).is_ok() {
+                                    let _ = fs::rename(&tmp, &local_folders_path);
+                                } else {
+                                    let _ = fs::remove_file(&tmp);
+                                }
+                            }
+                            let arc = Arc::new(parsed);
+                            *self.available_folders.lock() = Some(Arc::clone(&arc));
+                            return Some(arc);
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn is_folder_known_absent(&self, folder: &str) -> bool {
+        let trimmed = folder.trim();
+        if trimmed.is_empty() {
+            return true;
+        }
+        // Always honor locally cached or pre-synced `<folder>.txt` / offline folders even if previously empty upstream
+        let safe_folder = sanitize_cache_component(trimmed);
+        if self
+            .cache_dir
+            .join("_catalog")
+            .join(format!("{}.txt", safe_folder))
+            .is_file()
+        {
+            return false;
+        }
+        for root in self.offline_pack_search_roots() {
+            if root.join("pixelcade").join(trimmed).is_dir() {
+                return false;
+            }
+        }
+        if let Some(folders) = self.ensure_available_folders() {
+            return !folders.contains(&trimmed.to_ascii_lowercase());
+        }
+        is_known_empty_pixelcade_folder(trimmed)
+    }
+
     fn ensure_folder_catalog(&self, folder: &str) -> CatalogLoadResult {
-        if folder.is_empty() || is_known_empty_pixelcade_folder(folder) {
+        if folder.is_empty() || self.is_folder_known_absent(folder) {
             return CatalogLoadResult::NotFound;
         }
 
@@ -2319,5 +2411,31 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&tmp_root);
+    }
+
+    #[test]
+    fn test_dynamic_folders_catalog_unblocks_newly_populated_folder() {
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "arcadematrix_dmd_cache_dynamic_folders_{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&tmp_dir);
+        let cat_dir = tmp_dir.join("_catalog");
+        fs::create_dir_all(&cat_dir).unwrap();
+        // `msx` is in static `is_known_empty_pixelcade_folder`, but `_folders.txt` lists it once populated
+        fs::write(cat_dir.join("_folders.txt"), "console\nmame\nmsx\n").unwrap();
+
+        let cache = DmdCache::new(&tmp_dir);
+        assert!(is_known_empty_pixelcade_folder("msx"));
+        assert!(
+            !cache.is_folder_known_absent("msx"),
+            "msx must be unblocked when listed in _catalog/_folders.txt"
+        );
+        assert!(
+            cache.is_folder_known_absent("totally_nonexistent_system_2099"),
+            "folder absent from _catalog/_folders.txt must stay skipped with 0 HTTP requests"
+        );
+
+        let _ = fs::remove_dir_all(&tmp_dir);
     }
 }

@@ -670,4 +670,121 @@ impl BaseRenderer {
             }
         }
     }
+
+    /// Multi-resolution metrics for the full-panel bi-color 3D arcade fallback marquee
+    /// (parity with ESP32 `ArcadeFallbackBannerStyle.h`).
+    pub fn arcade_3d_banner_metrics(surface_w: i32, surface_h: i32) -> Arcade3dBannerMetrics {
+        let w = if surface_w > 0 { surface_w } else { 128 };
+        let h = if surface_h > 0 { surface_h } else { 32 };
+        let portrait = h > w;
+        let ref_h = if portrait { w / 2 } else { h };
+
+        if !portrait && ref_h >= 56 {
+            Arcade3dBannerMetrics {
+                font_scale: 6,
+                extrude_depth: 4,
+                rail_thickness: 2,
+                scroll_speed_ms: 16,
+            }
+        } else if ref_h >= 28 {
+            Arcade3dBannerMetrics {
+                font_scale: 3,
+                extrude_depth: 2,
+                rail_thickness: if h >= 48 { 2 } else { 1 },
+                scroll_speed_ms: 24,
+            }
+        } else {
+            Arcade3dBannerMetrics {
+                font_scale: 2,
+                extrude_depth: 1,
+                rail_thickness: if h >= 24 { 1 } else { 0 },
+                scroll_speed_ms: 30,
+            }
+        }
+    }
+
+    /// Picks the bi-color arcade face pixel color for vertical row `rel_y` inside `face_h`.
+    #[inline]
+    pub fn pick_arcade_3d_face_color(rel_y: i32, face_h: i32) -> (u8, u8, u8) {
+        if face_h <= 1 {
+            return (255, 196, 0); // #FFC400
+        }
+        let y = rel_y.max(0);
+        if y * 6 < face_h {
+            (255, 245, 184) // #FFF5B8 top metallic bevel highlight
+        } else if y * 2 < face_h {
+            (255, 196, 0) // #FFC400 vibrant arcade gold
+        } else {
+            (255, 56, 0) // #FF3800 fiery arcade orange-red
+        }
+    }
+
+    /// Zero-allocation H-Core renderer for the full-panel bi-color 3D arcade fallback marquee.
+    pub fn render_arcade_3d_pixels(
+        matrix: &mut dyn IDrawingSurface,
+        cached_pixels: &[Vec<(i32, i32)>],
+        start_x: i32,
+        start_y: i32,
+        face_h: i32,
+        depth: i32,
+        rail_thickness: i32,
+    ) {
+        let surf_w = matrix.width() as i32;
+        let surf_h = matrix.height() as i32;
+
+        // Subtle top & bottom amber-red arcade framing rails (#7A1400)
+        if rail_thickness > 0 && surf_w > 0 && surf_h >= 24 {
+            let (top_rail_y, bot_rail_y) = if surf_h > 64 {
+                let top = (start_y - 6 - rail_thickness).max(0);
+                let bot = (start_y + face_h + depth + 5).min(surf_h - rail_thickness);
+                (top, bot)
+            } else {
+                (0, surf_h - rail_thickness)
+            };
+            for r in 0..rail_thickness {
+                for x in 0..surf_w {
+                    matrix.set_pixel(x, top_rail_y + r, 122, 20, 0);
+                    matrix.set_pixel(x, bot_rail_y + r, 122, 20, 0);
+                }
+            }
+        }
+
+        // Pass 1: Stepped 3D ruby/crimson diagonal extrusion behind the glyphs
+        for d in (1..=depth).rev() {
+            let (er, eg, eb) = if d == depth && depth >= 2 {
+                (90, 6, 24) // #5A0618 deep ruby
+            } else {
+                (168, 12, 30) // #A80C1E rich crimson
+            };
+            for char_pixels in cached_pixels {
+                for &(gx, gy) in char_pixels {
+                    let px = start_x + gx + d;
+                    let py = start_y + gy + d;
+                    if px >= 0 && px < surf_w && py >= 0 && py < surf_h {
+                        matrix.set_pixel(px, py, er, eg, eb);
+                    }
+                }
+            }
+        }
+
+        // Pass 2: Bi-color gold-top / fiery orange-red-bottom face
+        for char_pixels in cached_pixels {
+            for &(gx, gy) in char_pixels {
+                let px = start_x + gx;
+                let py = start_y + gy;
+                if px >= 0 && px < surf_w && py >= 0 && py < surf_h {
+                    let (fr, fg, fb) = Self::pick_arcade_3d_face_color(gy, face_h);
+                    matrix.set_pixel(px, py, fr, fg, fb);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Arcade3dBannerMetrics {
+    pub font_scale: u32,
+    pub extrude_depth: i32,
+    pub rail_thickness: i32,
+    pub scroll_speed_ms: u32,
 }

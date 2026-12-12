@@ -8,7 +8,10 @@ use image::{AnimationDecoder, RgbImage};
 use linkme::distributed_slice;
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+const MAX_ANIMATED_MARQUEE_FRAMES: usize = 2048;
 
 pub struct MarqueeEngine {
     pub file_path: String,
@@ -19,6 +22,11 @@ pub struct MarqueeEngine {
     pub frame_elapsed: Duration,
     pub last_update: Option<Instant>,
     pub last_drawn_frame: Option<usize>,
+    pub sync_frames: Option<Arc<Vec<(RgbImage, Duration)>>>,
+    pub sync_frame_index: usize,
+    pub sync_frame_elapsed: Duration,
+    pub sync_last_update: Option<Instant>,
+    pub sync_last_drawn_frame: Option<usize>,
     pub observed_image_gen: u64,
     pub last_drawn_image_gen: Option<u64>,
 }
@@ -53,6 +61,65 @@ pub fn dynamic_image_to_rgb_on_black(img: image::DynamicImage) -> RgbImage {
     }
 }
 
+/// Decodes a static PNG/JPEG/BMP or multi-frame animated/scrolling GIF marquee onto pure black RGB.
+pub fn decode_marquee_frames<P: AsRef<Path>>(path: P) -> Option<Vec<(RgbImage, Duration)>> {
+    let p = path.as_ref();
+    if !p.exists() {
+        return None;
+    }
+    let ext = p
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+
+    let is_gif_magic = File::open(p)
+        .ok()
+        .and_then(|mut f| {
+            let mut hdr = [0u8; 6];
+            use std::io::Read;
+            f.read_exact(&mut hdr)
+                .ok()
+                .map(|_| &hdr == b"GIF87a" || &hdr == b"GIF89a")
+        })
+        .unwrap_or(false);
+
+    if ext == "gif" || is_gif_magic {
+        if let Ok(file) = File::open(p) {
+            let reader = std::io::BufReader::new(file);
+            if let Ok(decoder) = GifDecoder::new(reader) {
+                let mut frames = Vec::new();
+                for frame_res in decoder.into_frames().take(MAX_ANIMATED_MARQUEE_FRAMES) {
+                    if let Ok(frame) = frame_res {
+                        let raw_delay = Duration::from(frame.delay());
+                        let delay = if raw_delay < Duration::from_millis(20) {
+                            Duration::from_millis(50)
+                        } else {
+                            raw_delay
+                        };
+                        let rgba_img = frame.into_buffer();
+                        frames.push((rgba_to_rgb_on_black(&rgba_img), delay));
+                    }
+                }
+                if !frames.is_empty() {
+                    return Some(frames);
+                }
+            }
+        }
+    }
+
+    image::ImageReader::open(p)
+        .ok()
+        .and_then(|r| r.with_guessed_format().ok())
+        .and_then(|r| r.decode().ok())
+        .map(|img| {
+            vec![(
+                dynamic_image_to_rgb_on_black(img),
+                Duration::from_secs(3600),
+            )]
+        })
+}
+
 impl MarqueeEngine {
     pub fn new() -> Self {
         Self {
@@ -64,54 +131,19 @@ impl MarqueeEngine {
             frame_elapsed: Duration::ZERO,
             last_update: None,
             last_drawn_frame: None,
+            sync_frames: None,
+            sync_frame_index: 0,
+            sync_frame_elapsed: Duration::ZERO,
+            sync_last_update: None,
+            sync_last_drawn_frame: None,
             observed_image_gen: 0,
             last_drawn_image_gen: None,
         }
     }
 
     pub fn load_file<P: AsRef<Path>>(&mut self, path: P) -> bool {
-        let p = path.as_ref();
-        if !p.exists() {
-            return false;
-        }
-        let ext = p
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("")
-            .to_lowercase();
-
-        if ext == "gif" {
-            let file = match File::open(p) {
-                Ok(f) => f,
-                Err(_) => return false,
-            };
-            let reader = std::io::BufReader::new(file);
-            let decoder = match GifDecoder::new(reader) {
-                Ok(d) => d,
-                Err(_) => return false,
-            };
-            let mut frames = Vec::new();
-            if let Ok(decoded_frames) = decoder.into_frames().collect_frames() {
-                for frame in decoded_frames {
-                    let delay = Duration::from(frame.delay());
-                    let rgba_img = frame.into_buffer();
-                    let rgb_img = rgba_to_rgb_on_black(&rgba_img);
-                    frames.push((rgb_img, delay));
-                }
-            }
-            if !frames.is_empty() {
-                self.frames = frames;
-                self.frame_index = 0;
-                self.frame_elapsed = Duration::ZERO;
-                self.last_update = Some(Instant::now());
-                self.last_drawn_frame = None;
-                return true;
-            }
-        } else if let Ok(img) = image::open(p) {
-            self.frames = vec![(
-                dynamic_image_to_rgb_on_black(img),
-                Duration::from_secs(3600),
-            )];
+        if let Some(frames) = decode_marquee_frames(path) {
+            self.frames = frames;
             self.frame_index = 0;
             self.frame_elapsed = Duration::ZERO;
             self.last_update = Some(Instant::now());
@@ -222,14 +254,46 @@ impl Engine for MarqueeEngine {
         }
         self.last_update = Some(Instant::now());
         self.last_drawn_frame = None;
+        self.sync_frames = None;
+        self.sync_frame_index = 0;
+        self.sync_frame_elapsed = Duration::ZERO;
+        self.sync_last_update = None;
+        self.sync_last_drawn_frame = None;
+        self.observed_image_gen = u64::MAX;
         self.last_drawn_image_gen = None;
     }
 
     fn update(&mut self, context: &mut EngineContext) {
-        self.observed_image_gen = context
+        let gen = context
             .config
             .image_generation
             .load(std::sync::atomic::Ordering::Acquire);
+        if gen != self.observed_image_gen {
+            self.observed_image_gen = gen;
+            self.sync_frames = context.config.load_marquee_frames();
+            self.sync_frame_index = 0;
+            self.sync_frame_elapsed = Duration::ZERO;
+            self.sync_last_update = Some(Instant::now());
+            self.sync_last_drawn_frame = None;
+        }
+
+        if let Some(ref frames) = self.sync_frames {
+            if frames.len() <= 1 {
+                return;
+            }
+            let now = Instant::now();
+            let last = self.sync_last_update.unwrap_or(now);
+            let dt = now.duration_since(last);
+            self.sync_last_update = Some(now);
+            self.sync_frame_elapsed += dt;
+            let current_delay = frames[self.sync_frame_index].1;
+            if self.sync_frame_elapsed >= current_delay {
+                self.sync_frame_elapsed = self.sync_frame_elapsed.saturating_sub(current_delay);
+                self.sync_frame_index = (self.sync_frame_index + 1) % frames.len();
+            }
+            return;
+        }
+
         if self.frames.len() <= 1 {
             return;
         }
@@ -256,6 +320,11 @@ impl Engine for MarqueeEngine {
         self.frames = Vec::new();
         self.frame_index = 0;
         self.last_drawn_frame = None;
+        self.sync_frames = None;
+        self.sync_frame_index = 0;
+        self.sync_frame_elapsed = Duration::ZERO;
+        self.sync_last_update = None;
+        self.sync_last_drawn_frame = None;
         self.last_drawn_image_gen = None;
         crate::core::memory::trim_heap();
     }
@@ -265,14 +334,24 @@ impl Engine for MarqueeEngine {
     }
 
     fn is_realtime(&self) -> bool {
-        self.frames.len() > 1
+        if let Some(ref frames) = self.sync_frames {
+            frames.len() > 1
+        } else {
+            self.frames.len() > 1
+        }
     }
 
     fn has_new_frame(&self) -> bool {
         if self.last_drawn_image_gen != Some(self.observed_image_gen) {
             return true;
         }
-        if self.frames.len() > 1 {
+        if let Some(ref frames) = self.sync_frames {
+            if frames.len() > 1 {
+                self.sync_last_drawn_frame != Some(self.sync_frame_index)
+            } else {
+                self.sync_last_drawn_frame.is_none()
+            }
+        } else if self.frames.len() > 1 {
             self.last_drawn_frame != Some(self.frame_index)
         } else {
             self.last_drawn_frame.is_none()
@@ -284,12 +363,24 @@ impl Engine for MarqueeEngine {
             .config
             .image_generation
             .load(std::sync::atomic::Ordering::Acquire);
-        let lock = context.config.image_obj.lock();
-        if let Some(img) = lock.as_ref() {
-            self.render_image(&mut *context.surface, img);
-            self.last_drawn_frame = Some(0);
-            self.last_drawn_image_gen = Some(gen);
-        } else if !self.frames.is_empty() {
+        if gen != self.observed_image_gen {
+            self.observed_image_gen = gen;
+            self.sync_frames = context.config.load_marquee_frames();
+            self.sync_frame_index = 0;
+            self.sync_frame_elapsed = Duration::ZERO;
+            self.sync_last_update = Some(Instant::now());
+            self.sync_last_drawn_frame = None;
+        }
+        if let Some(ref frames) = self.sync_frames {
+            if !frames.is_empty() {
+                let idx = self.sync_frame_index.min(frames.len() - 1);
+                self.render_image(&mut *context.surface, &frames[idx].0);
+                self.sync_last_drawn_frame = Some(idx);
+                self.last_drawn_image_gen = Some(gen);
+                return;
+            }
+        }
+        if !self.frames.is_empty() {
             let img = &self.frames[self.frame_index].0;
             self.render_image(&mut *context.surface, img);
             self.last_drawn_frame = Some(self.frame_index);

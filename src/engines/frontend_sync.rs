@@ -83,12 +83,17 @@ pub fn read_e2e_sync_telemetry() -> E2eSyncTelemetry {
     e2e_telemetry().lock().clone()
 }
 
+#[cfg(test)]
 fn open_marquee_image(path: &std::path::Path) -> Option<image::RgbImage> {
     image::ImageReader::open(path)
         .ok()
         .and_then(|r| r.with_guessed_format().ok())
         .and_then(|r| r.decode().ok())
         .map(crate::engines::marquee::dynamic_image_to_rgb_on_black)
+}
+
+fn open_marquee_frames(path: &std::path::Path) -> Option<Vec<(image::RgbImage, Duration)>> {
+    crate::engines::marquee::decode_marquee_frames(path)
 }
 
 struct ReadySignalState {
@@ -1492,15 +1497,15 @@ pub fn handle_frontend_sync_payload(
 
     if is_system_event {
         if let Some(path) = dmd_cache.get_cached_system_path(&system) {
-            if let Some(img) = open_marquee_image(&path) {
+            if let Some(frames) = open_marquee_frames(&path) {
                 e2e_telemetry().lock().active_marquee_path = path.to_string_lossy().to_string();
-                config.set_marquee_image(Some(img));
+                config.set_marquee_frames(Some(frames));
                 config.set_forced_engine_mode(ForcedEngineMode::Marquee);
                 return;
             }
         }
 
-        config.set_marquee_image(None);
+        config.set_marquee_frames(None);
         let formatted_sys = format_game_name(&crate::core::dmd_cache::clean_system_name(&system));
         let clean_name = if formatted_sys.is_empty() {
             "Unknown".to_string()
@@ -1515,11 +1520,11 @@ pub fn handle_frontend_sync_payload(
             let cache_clone = Arc::clone(dmd_cache);
             std::thread::spawn(move || {
                 if let Some(path) = cache_clone.download_system_marquee(&system) {
-                    if let Some(img) = open_marquee_image(&path) {
+                    if let Some(frames) = open_marquee_frames(&path) {
                         if MQTT_REQUEST_ID.load(Ordering::Acquire) == req_id {
                             e2e_telemetry().lock().active_marquee_path =
                                 path.to_string_lossy().to_string();
-                            config_clone.set_marquee_image(Some(img));
+                            config_clone.set_marquee_frames(Some(frames));
                             config_clone.set_forced_engine_mode(ForcedEngineMode::Marquee);
                         }
                     }
@@ -1548,16 +1553,16 @@ pub fn handle_frontend_sync_payload(
         //    banner and attempt Pixelcade game marquee download (never falling back to system art).
         let mut marquee_shown = false;
         if let Some(path) = dmd_cache.get_cached_path(&system, &game) {
-            if let Some(img) = open_marquee_image(&path) {
+            if let Some(frames) = open_marquee_frames(&path) {
                 e2e_telemetry().lock().active_marquee_path = path.to_string_lossy().to_string();
-                config.set_marquee_image(Some(img));
+                config.set_marquee_frames(Some(frames));
                 config.set_forced_engine_mode(ForcedEngineMode::Marquee);
                 marquee_shown = true;
             }
         }
 
         if !marquee_shown {
-            config.set_marquee_image(None);
+            config.set_marquee_frames(None);
             let msg_payload = build_cyan_sync_banner(config, &clean_name);
             config.set_frontend_sync_banner(msg_payload);
 
@@ -1577,11 +1582,11 @@ pub fn handle_frontend_sync_payload(
                         &game_for_dl,
                         title_for_dl.as_deref(),
                     ) {
-                        if let Some(img) = open_marquee_image(&path) {
+                        if let Some(frames) = open_marquee_frames(&path) {
                             if MQTT_REQUEST_ID.load(Ordering::Acquire) == req_id {
                                 e2e_telemetry().lock().active_marquee_path =
                                     path.to_string_lossy().to_string();
-                                config_clone.set_marquee_image(Some(img));
+                                config_clone.set_marquee_frames(Some(frames));
                                 config_clone.set_forced_engine_mode(ForcedEngineMode::Marquee);
                             }
                         }
@@ -1617,48 +1622,31 @@ pub fn build_cyan_sync_banner(
         let s = config.settings.read();
         s.matrix.effective_logical_dimensions()
     };
-    let char_count = clean_name.chars().count();
-    if eff_w >= 192 && eff_h >= 48 {
-        let max_static_2x = (eff_w.saturating_sub(8) / 16) as usize;
-        let max_static_1x = (eff_w.saturating_sub(8) / 8) as usize;
-        if char_count <= max_static_2x {
-            crate::engines::message::MessagePayload::new(
-                clean_name.to_string(),
-                "#00ffff",
-                2,
-                "none",
-                0,
-            )
-        } else if char_count <= max_static_1x {
-            crate::engines::message::MessagePayload::new(
-                clean_name.to_string(),
-                "#00ffff",
-                1,
-                "none",
-                0,
-            )
-        } else {
-            crate::engines::message::MessagePayload::new(
-                format!(" {} ", clean_name),
-                "#00ffff",
-                2,
-                "left",
-                0,
-            )
-        }
+    let trimmed = clean_name.trim();
+    let upper = if trimmed.is_empty() {
+        "UNKNOWN".to_string()
     } else {
-        let mut text_to_show = clean_name.to_string();
-        if char_count > 10 {
-            text_to_show = format!(" {} ", clean_name);
-        }
-        crate::engines::message::MessagePayload::new(
-            text_to_show,
-            "#00ffff",
-            1,
-            if char_count > 8 { "left" } else { "none" },
-            0,
-        )
-    }
+        trimmed.to_uppercase()
+    };
+    let m = crate::engines::renderers::BaseRenderer::arcade_3d_banner_metrics(
+        eff_w as i32,
+        eff_h as i32,
+    );
+    let char_count = upper.chars().count();
+    let char_w = (8 * m.font_scale) as usize;
+    let margin = if eff_w >= 64 { 4usize } else { 2usize };
+    let est_width = char_count
+        .saturating_mul(char_w)
+        .saturating_add(m.extrude_depth.max(0) as usize);
+    let fits_static = est_width <= (eff_w as usize).saturating_sub(margin);
+
+    crate::engines::message::MessagePayload::new_arcade_3d(
+        upper,
+        m.font_scale,
+        if fits_static { "none" } else { "left" },
+        m.scroll_speed_ms,
+        0,
+    )
 }
 
 pub fn start_mqtt_client(config: Arc<Config>) {
@@ -2596,12 +2584,13 @@ mod tests {
         let msg = snap
             .message_payload
             .as_ref()
-            .expect("cyan game banner payload");
-        assert_eq!(msg.color, "#00ffff");
-        assert_eq!(msg.text, " Secret Homebrew Quest ");
+            .expect("arcade 3D game banner payload");
+        assert!(msg.arcade_3d);
+        assert_eq!(msg.color, "#ffc400");
+        assert_eq!(msg.text, "SECRET HOMEBREW QUEST");
         assert_eq!(msg.direction, "left");
 
-        // 3. Short game slug without `title` field -> displays formatted game name in cyan
+        // 3. Short game slug without `title` field -> displays formatted uppercase game name in 3D arcade style
         handle_frontend_sync_payload(
             &config,
             &dmd_cache,
@@ -2610,11 +2599,12 @@ mod tests {
         let snap_short = config.producer_snapshot.load();
         assert_eq!(snap_short.forced_mode, ForcedEngineMode::Message);
         let msg_short = snap_short.message_payload.as_ref().unwrap();
-        assert_eq!(msg_short.color, "#00ffff");
-        assert_eq!(msg_short.text, "Shortg");
-        assert_eq!(msg_short.direction, "none");
+        assert!(msg_short.arcade_3d);
+        assert_eq!(msg_short.color, "#ffc400");
+        assert_eq!(msg_short.text, "SHORTG");
+        assert!(msg_short.size >= 3);
 
-        // 4. System event without Pixelcade marquee -> displays cyan system name
+        // 4. System event without Pixelcade marquee -> displays 3D arcade system name
         handle_frontend_sync_payload(
             &config,
             &dmd_cache,
@@ -2623,8 +2613,9 @@ mod tests {
         let snap_sys = config.producer_snapshot.load();
         assert_eq!(snap_sys.forced_mode, ForcedEngineMode::Message);
         let msg_sys = snap_sys.message_payload.as_ref().unwrap();
-        assert_eq!(msg_sys.color, "#00ffff");
-        assert_eq!(msg_sys.text, " Custom Arcade ");
+        assert!(msg_sys.arcade_3d);
+        assert_eq!(msg_sys.color, "#ffc400");
+        assert_eq!(msg_sys.text, "CUSTOM ARCADE");
         assert_eq!(msg_sys.direction, "left");
 
         // 5. Virtual collection ("favorites") with `rom_path` -> extracts real `snes` system and plays cached marquee!
@@ -3023,21 +3014,24 @@ mod tests {
             s.matrix.parallel = 1;
         }
 
-        // 1. 256x64 banner sizing: <= 15 chars -> 2x static, <= 31 chars -> 1x static, > 31 chars -> 2x left scroll
-        let b_short = build_cyan_sync_banner(&config, "Metal Slug X");
-        assert_eq!(b_short.size, 2);
-        assert_eq!(b_short.direction, "none");
-        assert_eq!(b_short.text, "Metal Slug X");
+        // 1. 256x64 full-panel 3D arcade banner sizing: scale=6 (~42px + 4px 3D depth), static if fits else smooth RTL scroll
+        let b_fit = build_cyan_sync_banner(&config, "Doom");
+        assert!(b_fit.arcade_3d);
+        assert_eq!(b_fit.size, 6);
+        assert_eq!(b_fit.direction, "none");
+        assert_eq!(b_fit.text, "DOOM");
 
-        let b_mid = build_cyan_sync_banner(&config, "Super Street Fighter II Turbo");
-        assert_eq!(b_mid.size, 1);
-        assert_eq!(b_mid.direction, "none");
-        assert_eq!(b_mid.text, "Super Street Fighter II Turbo");
+        let b_short = build_cyan_sync_banner(&config, "Metal Slug X");
+        assert!(b_short.arcade_3d);
+        assert_eq!(b_short.size, 6);
+        assert_eq!(b_short.direction, "left");
+        assert_eq!(b_short.text, "METAL SLUG X");
 
         let b_long = build_cyan_sync_banner(&config, "The King Of Fighters 98 Ultimate Match Hero");
-        assert_eq!(b_long.size, 2);
+        assert!(b_long.arcade_3d);
+        assert_eq!(b_long.size, 6);
         assert_eq!(b_long.direction, "left");
-        assert_eq!(b_long.text, " The King Of Fighters 98 Ultimate Match Hero ");
+        assert_eq!(b_long.text, "THE KING OF FIGHTERS 98 ULTIMATE MATCH HERO");
 
         // 2. Transparent RGBA pixel with white RGB `(255, 255, 255, 0)` must composite to pure black `(0, 0, 0)`
         let png_path = tmp_dir.join("transparent_white.png");
@@ -3282,6 +3276,84 @@ mod tests {
             "fr",
         );
         assert!(payload_without_sig.get("if_none_match_sig").is_none());
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+    }
+
+    #[test]
+    fn test_animated_pixelcade_gif_marquee_plays_all_frames() {
+        use crate::core::engine_contract::{Engine, EngineContext};
+        use crate::engines::marquee::MarqueeEngine;
+        use image::codecs::gif::GifEncoder;
+        use image::{Delay, Frame, Rgba, RgbaImage};
+
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "arcadematrix_anim_marquee_test_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        std::fs::create_dir_all(&tmp_dir).unwrap();
+
+        let gif_path = tmp_dir.join("scroll_marquee.gif");
+        {
+            let f = std::fs::File::create(&gif_path).unwrap();
+            let mut enc = GifEncoder::new(f);
+            let f0 = RgbaImage::from_pixel(4, 2, Rgba([255, 0, 0, 255]));
+            let f1 = RgbaImage::from_pixel(4, 2, Rgba([0, 255, 0, 255]));
+            enc.encode_frame(Frame::from_parts(
+                f0,
+                0,
+                0,
+                Delay::from_numer_denom_ms(30, 1),
+            ))
+            .unwrap();
+            enc.encode_frame(Frame::from_parts(
+                f1,
+                0,
+                0,
+                Delay::from_numer_denom_ms(30, 1),
+            ))
+            .unwrap();
+        }
+
+        let frames = open_marquee_frames(&gif_path).expect("decoded animated GIF frames");
+        assert_eq!(frames.len(), 2, "must decode all frames of scrolling GIF");
+
+        let cfg = Arc::new(Config::new(tmp_dir.join("config.json")));
+        cfg.set_marquee_frames(Some(frames));
+        assert!(cfg.image_obj.lock().is_some());
+
+        let mut engine = MarqueeEngine::new();
+        engine.activate();
+
+        let mut surface = MockSurface::new(4, 2);
+        {
+            let mut ctx = EngineContext {
+                surface: &mut surface,
+                config: &cfg,
+            };
+            engine.update(&mut ctx);
+            assert!(
+                engine.is_realtime(),
+                "multi-frame FrontendSync GIF must report realtime"
+            );
+            engine.render(&mut ctx);
+        }
+        assert_eq!(engine.sync_frame_index, 0);
+
+        // Advance past frame 0 delay (30ms) and verify frame 1 becomes active
+        std::thread::sleep(Duration::from_millis(45));
+        {
+            let mut ctx = EngineContext {
+                surface: &mut surface,
+                config: &cfg,
+            };
+            engine.update(&mut ctx);
+            assert_eq!(engine.sync_frame_index, 1);
+            assert!(engine.has_new_frame());
+            engine.render(&mut ctx);
+            assert_eq!(engine.sync_last_drawn_frame, Some(1));
+        }
 
         let _ = std::fs::remove_dir_all(&tmp_dir);
     }

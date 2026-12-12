@@ -18,6 +18,8 @@ pub struct MessagePayload {
     pub speed: u32,
     #[serde(alias = "timeoutSeconds")]
     pub timeout_seconds: u32,
+    #[serde(default)]
+    pub arcade_3d: bool,
 }
 
 impl MessagePayload {
@@ -35,6 +37,25 @@ impl MessagePayload {
             direction: direction.to_string(),
             speed: 40,
             timeout_seconds,
+            arcade_3d: false,
+        }
+    }
+
+    pub fn new_arcade_3d(
+        text: String,
+        size: u32,
+        direction: &str,
+        speed: u32,
+        timeout_seconds: u32,
+    ) -> Self {
+        Self {
+            text,
+            color: "#ffc400".to_string(),
+            size,
+            direction: direction.to_string(),
+            speed: speed.max(8),
+            timeout_seconds,
+            arcade_3d: true,
         }
     }
 }
@@ -73,6 +94,10 @@ pub struct MessageEngine {
     color: String,
     parsed_color: (u8, u8, u8),
     size: u32,
+    arcade_3d: bool,
+    arcade_depth: i32,
+    arcade_rail_thickness: i32,
+    arcade_face_h: i32,
     configured_direction: ScrollDirection,
     direction: ScrollDirection,
     speed: u32,
@@ -97,6 +122,10 @@ impl MessageEngine {
             color: "#ffffff".to_string(),
             parsed_color: (255, 255, 255),
             size: 1,
+            arcade_3d: false,
+            arcade_depth: 0,
+            arcade_rail_thickness: 0,
+            arcade_face_h: 0,
             configured_direction: ScrollDirection::Rtl,
             direction: ScrollDirection::Rtl,
             speed: 40,
@@ -117,15 +146,29 @@ impl MessageEngine {
         self.has_drawn_static = false;
         self.move_accumulator = 0.0;
         let font = self.base_renderer.font();
-        let (pixels, _, _) = font.get_pixel_map(&self.text, self.size as f32);
-        let mut text_w = 0;
-        let mut text_h = 0;
+
+        let (effective_size, depth, rail_thickness) = if self.arcade_3d {
+            let m = BaseRenderer::arcade_3d_banner_metrics(width as i32, height as i32);
+            self.speed = m.scroll_speed_ms;
+            (m.font_scale, m.extrude_depth, m.rail_thickness)
+        } else {
+            (self.size.max(1), 0, 0)
+        };
+        self.arcade_depth = depth;
+        self.arcade_rail_thickness = rail_thickness;
+
+        let (pixels, _, _) = font.get_pixel_map(&self.text, effective_size as f32);
+        let mut face_w = 0;
+        let mut face_h = 0;
         for char_pixels in &pixels {
             for &(px, py) in char_pixels {
-                text_w = text_w.max(px + 1);
-                text_h = text_h.max(py + 1);
+                face_w = face_w.max(px + 1);
+                face_h = face_h.max(py + 1);
             }
         }
+        self.arcade_face_h = face_h;
+        let text_w = if face_w > 0 { face_w + depth } else { 0 };
+        let text_h = if face_h > 0 { face_h + depth } else { 0 };
         self.text_w = text_w;
         self.text_h = text_h;
         self.cached_pixels = pixels;
@@ -145,12 +188,18 @@ impl MessageEngine {
 
         // Auto-promote static banners (e.g. "WAITING FOR MARQUEE" or game/system names on narrow panels)
         // to smooth RTL scrolling whenever the rendered glyph width exceeds the active surface width.
-        self.direction =
-            if self.configured_direction == ScrollDirection::None && text_w > width as i32 {
-                ScrollDirection::Rtl
-            } else {
-                self.configured_direction
-            };
+        let margin = if self.arcade_3d && width >= 64.0 {
+            4
+        } else {
+            0
+        };
+        self.direction = if self.configured_direction == ScrollDirection::None
+            && text_w > (width as i32 - margin)
+        {
+            ScrollDirection::Rtl
+        } else {
+            self.configured_direction
+        };
 
         match self.direction {
             ScrollDirection::Rtl => {
@@ -183,15 +232,26 @@ impl MessageEngine {
     ) -> bool {
         let move_px = 33.0 / payload.speed.max(1) as f32; // Assuming ~33ms frame time
         let font = self.base_renderer.font();
-        let (pixels, _, _) = font.get_pixel_map(&payload.text, payload.size as f32);
-        let mut text_w = 0;
-        let mut text_h = 0;
+        let (eff_size, depth, rail_thickness) = if payload.arcade_3d {
+            let m = BaseRenderer::arcade_3d_banner_metrics(
+                matrix.width() as i32,
+                matrix.height() as i32,
+            );
+            (m.font_scale, m.extrude_depth, m.rail_thickness)
+        } else {
+            (payload.size.max(1), 0, 0)
+        };
+        let (pixels, _, _) = font.get_pixel_map(&payload.text, eff_size as f32);
+        let mut face_w = 0;
+        let mut face_h = 0;
         for char_pixels in &pixels {
             for &(px, py) in char_pixels {
-                text_w = text_w.max(px + 1);
-                text_h = text_h.max(py + 1);
+                face_w = face_w.max(px + 1);
+                face_h = face_h.max(py + 1);
             }
         }
+        let text_w = if face_w > 0 { face_w + depth } else { 0 };
+        let text_h = if face_h > 0 { face_h + depth } else { 0 };
 
         let mut finished = false;
         let dir = payload.direction.to_lowercase();
@@ -233,6 +293,19 @@ impl MessageEngine {
             self.offset_y = ((matrix.height() as i32 - text_h) / 2).max(0) as f32;
         }
 
+        if payload.arcade_3d {
+            BaseRenderer::render_arcade_3d_pixels(
+                matrix,
+                &pixels,
+                self.offset_x.round() as i32,
+                self.offset_y.round() as i32,
+                face_h,
+                depth,
+                rail_thickness,
+            );
+            return finished;
+        }
+
         let mut r = 255;
         let mut g = 255;
         let mut b = 255;
@@ -269,6 +342,7 @@ impl Engine for MessageEngine {
         self.text = config.get_string("text", "ArcadeMatrix");
         self.color = config.get_string("color", "#ffffff");
         self.size = config.get_int("size", 1) as u32;
+        self.arcade_3d = false;
         self.configured_direction = ScrollDirection::parse(&config.get_string("direction", "rtl"));
         self.direction = self.configured_direction;
         self.speed = config.get_int("speed", 50) as u32;
@@ -308,6 +382,7 @@ impl Engine for MessageEngine {
                 self.text = payload.text.clone();
                 self.color = payload.color.clone();
                 self.size = payload.size;
+                self.arcade_3d = payload.arcade_3d;
                 self.configured_direction = ScrollDirection::parse(&payload.direction);
                 self.direction = self.configured_direction;
                 self.speed = payload.speed;
@@ -381,14 +456,25 @@ impl Engine for MessageEngine {
         self.last_width = context.surface.width() as f32;
         self.last_height = context.surface.height() as f32;
         let matrix = &mut *context.surface;
-        let (r, g, b) = self.parsed_color;
-
         let start_x = self.offset_x.round() as i32;
         let start_y = self.offset_y.round() as i32;
 
-        for char_pixels in &self.cached_pixels {
-            for &(gx, gy) in char_pixels {
-                matrix.set_pixel(start_x + gx, start_y + gy, r, g, b);
+        if self.arcade_3d {
+            BaseRenderer::render_arcade_3d_pixels(
+                matrix,
+                &self.cached_pixels,
+                start_x,
+                start_y,
+                self.arcade_face_h,
+                self.arcade_depth,
+                self.arcade_rail_thickness,
+            );
+        } else {
+            let (r, g, b) = self.parsed_color;
+            for char_pixels in &self.cached_pixels {
+                for &(gx, gy) in char_pixels {
+                    matrix.set_pixel(start_x + gx, start_y + gy, r, g, b);
+                }
             }
         }
 
@@ -419,6 +505,7 @@ impl Engine for MessageEngine {
         self.text = config.get_string("text", "ArcadeMatrix");
         self.color = config.get_string("color", "#ffffff");
         self.size = config.get_int("size", 1) as u32;
+        self.arcade_3d = false;
         self.configured_direction = ScrollDirection::parse(&config.get_string("direction", "rtl"));
         self.direction = self.configured_direction;
         self.speed = config.get_int("speed", 50) as u32;
@@ -636,5 +723,51 @@ mod tests {
         engine.reset_state(64.0, 256.0);
         assert_eq!(engine.direction, ScrollDirection::Rtl);
         assert!(engine.is_realtime());
+    }
+
+    #[test]
+    fn test_arcade_3d_bicolor_fallback_marquee_renders_shadow_and_gradient() {
+        let mut engine = MessageEngine::new();
+        engine.text = "DOOM".to_string();
+        engine.arcade_3d = true;
+        engine.configured_direction = ScrollDirection::None;
+        engine.reset_state(128.0, 32.0);
+        // 4 chars in 24px PressStart2P + 2px depth fits statically on 128x32
+        assert_eq!(engine.direction, ScrollDirection::None);
+        assert!(engine.arcade_face_h >= 18 && engine.arcade_face_h <= 25);
+        assert_eq!(engine.arcade_depth, 2);
+
+        let mut surface = crate::core::matrix::MockSurface::new(128, 32);
+        BaseRenderer::render_arcade_3d_pixels(
+            &mut surface,
+            &engine.cached_pixels,
+            engine.offset_x.round() as i32,
+            engine.offset_y.round() as i32,
+            engine.arcade_face_h,
+            engine.arcade_depth,
+            engine.arcade_rail_thickness,
+        );
+
+        let has_color = |target: [u8; 3]| surface.canvas.pixels().any(|p| p.0 == target);
+        assert!(
+            has_color([255, 245, 184]),
+            "expected top metallic gleam pixels"
+        );
+        assert!(has_color([255, 196, 0]), "expected upper gold pixels");
+        assert!(
+            has_color([255, 56, 0]),
+            "expected lower fiery orange-red pixels"
+        );
+        assert!(
+            has_color([168, 12, 30]) || has_color([90, 6, 24]),
+            "expected 3D crimson/ruby extrusion pixels"
+        );
+        assert_eq!(surface.canvas.get_pixel(0, 0).0, [122, 20, 0]);
+        assert_eq!(surface.canvas.get_pixel(0, 31).0, [122, 20, 0]);
+
+        // On 256x64 panel -> 2x full-panel height (~42px face + 4px 3D extrusion)
+        engine.reset_state(256.0, 64.0);
+        assert_eq!(engine.arcade_depth, 4);
+        assert!(engine.arcade_face_h >= 36 && engine.arcade_face_h <= 48);
     }
 }

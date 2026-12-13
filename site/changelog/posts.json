@@ -1,7 +1,51 @@
 {
   "project": "rpi",
-  "latest_version": "v4.4.4",
+  "latest_version": "v4.4.5",
   "posts": [
+    {
+      "version": "v4.4.5",
+      "date": "2026-12-13",
+      "channel": "stable",
+      "tags": ["NEW", "FIX"],
+      "media": "changelog/media/rpi-agenda-celebration.svg",
+      "release_url": "https://github.com/red77290/ArcadeMatrix_RPI/releases/tag/v4.4.5",
+      "title": {
+        "en": "Opt-In 60s Console Power Auto-Switch & Full Showcase Style / 60 FPS Alignment",
+        "fr": "Bascule Auto Borne Allumée/Éteinte (60 s) & Alignement Complet Showcase / 60 FPS",
+        "es": "Cambio Automático por Estado de Consola (60 s) y Alineación Completa Showcase / 60 FPS"
+      },
+      "summary": {
+        "en": "Adds an opt-in 60s zero-MQTT TCP console presence probe that automatically switches to Console Sync / Showcase when your arcade cabinet boots and back to the Clock / Rotation when powered off (even on hard power cut), plus lifts the 25 FPS FrontendSync WebUI cap to 6–60 FPS and aligns amber_dmd / 1–10 scroll speed with Showcase.",
+        "fr": "Ajoute une option désactivable de détection réseau TCP toutes les 60 s (sans MQTT) qui bascule automatiquement le DMD en Synchro / Showcase à l'allumage de la borne et revient sur l'Horloge / Rotation à l'extinction (même sur coupure électrique), débride le sélecteur FPS FrontendSync de 25 à 6–60 FPS, et aligne amber_dmd et la vitesse 1–10 avec Showcase.",
+        "es": "Añade una opción desactivable de sonda TCP cada 60 s (sin MQTT) que cambia automáticamente a Sincro / Showcase al encender la consola y vuelve al Reloj / Rotación al apagarla (incluso ante corte eléctrico), elimina el límite de 25 FPS en FrontendSync (6–60 FPS) y alinea amber_dmd y la velocidad 1–10 con Showcase."
+      },
+      "before_after": {
+        "before": {
+          "en": "Console Sync held the screen permanently until toggled manually on the phone, and the FrontendSync custom style dropdown capped video_fps at 25 FPS while sending crt_amber and slow/normal/fast instead of Showcase's canonical tokens.",
+          "fr": "La synchro console gardait l'écran en permanence jusqu'à coupure manuelle sur téléphone, et le formulaire FrontendSync bridait video_fps à 25 FPS tout en envoyant crt_amber et slow/normal/fast au lieu des identifiants Showcase.",
+          "es": "La sincronización mantenía la pantalla hasta desactivarla manualmente, y el formulario FrontendSync limitaba video_fps a 25 FPS y enviaba crt_amber y slow/normal/fast en lugar de los valores canónicos de Showcase."
+        },
+        "after": {
+          "en": "Opt-in 60s TCP presence auto-sync smoothly switches between Clock/Rotation and Console Sync automatically, while video_fps (6–60), amber_dmd, and 1–10 scroll speed align 1:1 with Showcase and ESP32.",
+          "fr": "La bascule auto TCP 60 s (désactivable) alterne toute seule entre Horloge/Rotation et Synchro Borne, et video_fps (6–60), amber_dmd ainsi que la vitesse 1–10 s'alignent 1:1 avec Showcase et ESP32.",
+          "es": "El cambio automático TCP cada 60 s alterna solo entre Reloj/Rotación y Sincro Consola, mientras video_fps (6–60), amber_dmd y velocidad 1–10 se alinean 1:1 con Showcase y ESP32."
+        }
+      },
+      "highlights": {
+        "en": [
+          "NEW — Opt-In 60s Console Power Auto-Switch (`frontend_sync.rs` + WebUI): Lightweight TCP port 22/80 probe every 60s (with 1 fast 3s offline confirmation retry, zero MQTT) automatically activates Console Sync when the cabinet powers on and resumes Clock/Rotation when powered off.",
+          "FIX — FrontendSync 6–60 FPS & Showcase Signature Parity (`api/www/index.html` + `app.js` + `frontend_sync.rs`): Replaces the 25 FPS ceiling with a 6–60 FPS numeric field, fixes `crt_amber` -> `amber_dmd`, and aligns synopsis scroll speed to 1–10 with automatic legacy config migration."
+        ],
+        "fr": [
+          "NEW — Bascule Auto Borne Allumée/Éteinte 60 s (`frontend_sync.rs` + WebUI) : Sonde TCP ultra-légère port 22/80 toutes les 60 s (avec 1 confirmation rapide à 3 s, sans MQTT, désactivable) activant automatiquement la synchro à l'allumage et revenant à l'horloge à l'extinction.",
+          "FIX — Parité FrontendSync 6–60 FPS & Signature Showcase (`api/www/index.html` + `app.js` + `frontend_sync.rs`) : Remplace le menu bloqué à 25 FPS par un champ 6–60 FPS, corrige `crt_amber` -> `amber_dmd` et aligne la vitesse synopsis sur 1–10 avec migration auto des anciennes configs."
+        ],
+        "es": [
+          "NEW — Cambio Automático por Estado de Consola 60 s (`frontend_sync.rs` + WebUI): Sonda TCP ligera puerto 22/80 cada 60 s (con 1 confirmación rápida a 3 s, sin MQTT, desactivable) que activa la sincronización al encender y vuelve al reloj al apagar.",
+          "FIX — Paridad FrontendSync 6–60 FPS y Firma Showcase (`api/www/index.html` + `app.js` + `frontend_sync.rs`): Sustituye el límite de 25 FPS por campo 6–60 FPS, corrige `crt_amber` -> `amber_dmd` y alinea la velocidad de sinopsis a 1–10 con migración automática."
+        ]
+      }
+    },
     {
       "version": "v4.4.4",
       "date": "2026-12-12",

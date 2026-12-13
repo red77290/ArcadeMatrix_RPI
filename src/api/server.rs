@@ -147,6 +147,7 @@ async fn post_system(
                 mq_val.ra_web_api_key = prev_ra_web_api_key;
             }
             mq_val.sync_card_duration_sec = mq_val.sync_card_duration_sec.clamp(5, 20);
+            mq_val.console_host = mq_val.console_host.trim().chars().take(63).collect();
             s.mqtt = mq_val;
         }
     }

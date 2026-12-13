@@ -1660,6 +1660,90 @@ pub fn build_cyan_sync_banner(
     )
 }
 
+#[derive(Debug, Clone)]
+pub struct ConsolePresenceState {
+    pub console_online: bool,
+    pub consecutive_misses: u8,
+    pub next_delay_ms: u64,
+}
+
+impl ConsolePresenceState {
+    pub const INITIAL_PROBE_DELAY_MS: u64 = 3_000;
+    pub const PROBE_INTERVAL_MS: u64 = 60_000;
+    pub const CONFIRM_OFFLINE_RETRY_MS: u64 = 3_000;
+
+    pub fn new() -> Self {
+        Self {
+            console_online: false,
+            consecutive_misses: 0,
+            next_delay_ms: Self::INITIAL_PROBE_DELAY_MS,
+        }
+    }
+
+    pub fn is_gating_active(mqtt_enabled: bool, auto_power: bool, console_host: &str) -> bool {
+        mqtt_enabled && auto_power && !console_host.trim().is_empty()
+    }
+
+    pub fn resolve_effective_sync_enabled(
+        mqtt_enabled: bool,
+        auto_power: bool,
+        console_host: &str,
+        console_online: bool,
+    ) -> bool {
+        if !mqtt_enabled {
+            return false;
+        }
+        if !auto_power || console_host.trim().is_empty() {
+            return true;
+        }
+        console_online
+    }
+
+    /// Record a probe result and return `true` when `console_online` toggled.
+    pub fn record_probe(&mut self, reachable: bool) -> bool {
+        if reachable {
+            self.consecutive_misses = 0;
+            self.next_delay_ms = Self::PROBE_INTERVAL_MS;
+            if !self.console_online {
+                self.console_online = true;
+                return true;
+            }
+            return false;
+        }
+        if self.console_online && self.consecutive_misses == 0 {
+            self.consecutive_misses = 1;
+            self.next_delay_ms = Self::CONFIRM_OFFLINE_RETRY_MS;
+            return false;
+        }
+        self.consecutive_misses = 0;
+        self.next_delay_ms = Self::PROBE_INTERVAL_MS;
+        if self.console_online {
+            self.console_online = false;
+            return true;
+        }
+        false
+    }
+}
+
+fn probe_console_tcp_reachable(host: &str) -> bool {
+    let clean = host.trim();
+    if clean.is_empty() || clean.len() > 63 {
+        return false;
+    }
+    let timeout = Duration::from_millis(350);
+    for port in [22u16, 80u16] {
+        let addr_str = format!("{}:{}", clean, port);
+        if let Ok(addrs) = std::net::ToSocketAddrs::to_socket_addrs(&addr_str) {
+            for addr in addrs {
+                if std::net::TcpStream::connect_timeout(&addr, timeout).is_ok() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 pub fn start_mqtt_client(config: Arc<Config>) {
     std::thread::Builder::new()
         .name("frontend-sync".to_string())
@@ -1668,10 +1752,53 @@ pub fn start_mqtt_client(config: Arc<Config>) {
             let mut shown_waiting_banner = false;
             let mut was_mqtt_active = false;
             let mut conn_seq: u32 = 0;
+            let mut presence = ConsolePresenceState::new();
+            let mut last_auto_cfg: (bool, String) = (false, String::new());
+            let mut last_presence_check = Instant::now();
 
             loop {
+                let (auto_power, console_host) = {
+                    let s = config.settings.read();
+                    (
+                        s.mqtt.auto_sync_console_power,
+                        s.mqtt.console_host.trim().to_string(),
+                    )
+                };
+                if (auto_power, console_host.as_str())
+                    != (last_auto_cfg.0, last_auto_cfg.1.as_str())
+                {
+                    last_auto_cfg = (auto_power, console_host.clone());
+                    presence = ConsolePresenceState::new();
+                    last_presence_check = Instant::now();
+                }
+
                 let target = resolve_broker_target(&config, false);
-                if !target.mqtt_enabled {
+                let gating_active = ConsolePresenceState::is_gating_active(
+                    target.mqtt_enabled,
+                    auto_power,
+                    &console_host,
+                );
+                if gating_active
+                    && !presence.console_online
+                    && last_presence_check.elapsed() >= Duration::from_millis(presence.next_delay_ms)
+                {
+                    last_presence_check = Instant::now();
+                    let reachable = probe_console_tcp_reachable(&console_host);
+                    if presence.record_probe(reachable) && reachable {
+                        info!(
+                            "[FrontendSync] Console '{}' detected ONLINE -> enabling Console Sync.",
+                            console_host
+                        );
+                    }
+                }
+
+                let effective_sync_enabled = ConsolePresenceState::resolve_effective_sync_enabled(
+                    target.mqtt_enabled,
+                    auto_power,
+                    &console_host,
+                    presence.console_online,
+                );
+                if !effective_sync_enabled {
                     let prev_req = MQTT_REQUEST_ID.swap(0, Ordering::AcqRel);
                     if was_mqtt_active || shown_waiting_banner || prev_req != 0 {
                         was_mqtt_active = false;
@@ -1682,11 +1809,18 @@ pub fn start_mqtt_client(config: Arc<Config>) {
                         config.clear_forced_engine();
                         info!("[FrontendSync] Console Sync paused — resumed idle rotation.");
                     }
+                    let sleep_for = if gating_active {
+                        Duration::from_millis(presence.next_delay_ms)
+                            .saturating_sub(last_presence_check.elapsed())
+                            .clamp(Duration::from_millis(250), Duration::from_secs(5))
+                    } else {
+                        Duration::from_secs(2)
+                    };
                     let (lock, cv) = ready_signal();
                     if let Ok(guard) = lock.lock() {
-                        let _ = cv.wait_timeout(guard, Duration::from_secs(2));
+                        let _ = cv.wait_timeout(guard, sleep_for);
                     } else {
-                        std::thread::sleep(Duration::from_secs(2));
+                        std::thread::sleep(sleep_for);
                     }
                     continue;
                 }
@@ -1747,24 +1881,51 @@ pub fn start_mqtt_client(config: Arc<Config>) {
                 }
                 let _ = client.subscribe(SHOWCASE_COMMAND_TOPIC_WILDCARD, QoS::AtMostOnce);
 
-                // Off-thread config/recovery watcher:
+                // Off-thread config/recovery/console-presence watcher:
                 // - Disconnects the client immediately (< 50 ms) when Web UI settings change.
+                // - When `auto_sync_console_power` is enabled, checks the console TCP port every 60 s
+                //   (with 1 fast 3 s retry on miss) and disconnects cleanly when the console powers off.
                 // - Only probes Showcase HTTP `/api/v1/health` when currently running on local fallback
-                //   while `want_showcase_broker` is true, so an active Showcase MQTT TCP session never
-                //   stalls on HTTP health polling!
+                //   while `want_showcase_broker` is true.
                 let session_alive = Arc::new(AtomicBool::new(true));
                 let session_alive_watch = Arc::clone(&session_alive);
+                let console_dropped = Arc::new(AtomicBool::new(false));
+                let console_dropped_watch = Arc::clone(&console_dropped);
                 let client_watch = client.clone();
                 let config_watch = Arc::clone(&config);
                 let target_watch = target.clone();
+                let watch_console_host = console_host.clone();
+                let watch_gating = gating_active;
                 std::thread::spawn(move || {
                     let mut last_probe = Instant::now();
+                    let mut last_console_probe = Instant::now();
+                    let mut watch_presence = ConsolePresenceState {
+                        console_online: true,
+                        consecutive_misses: 0,
+                        next_delay_ms: ConsolePresenceState::PROBE_INTERVAL_MS,
+                    };
                     let (lock, cv) = ready_signal();
                     while session_alive_watch.load(Ordering::Acquire) {
                         if CONFIG_GENERATION.load(Ordering::SeqCst) != observed_cfg_gen {
                             info!("[FrontendSync] MQTT/Showcase configuration changed, reconnecting...");
                             let _ = client_watch.disconnect();
                             break;
+                        }
+                        if watch_gating
+                            && last_console_probe.elapsed()
+                                >= Duration::from_millis(watch_presence.next_delay_ms)
+                        {
+                            last_console_probe = Instant::now();
+                            let reachable = probe_console_tcp_reachable(&watch_console_host);
+                            if watch_presence.record_probe(reachable) && !reachable {
+                                info!(
+                                    "[FrontendSync] Console '{}' detected OFFLINE -> pausing Console Sync (resuming clock/rotation).",
+                                    watch_console_host
+                                );
+                                console_dropped_watch.store(true, Ordering::Release);
+                                let _ = client_watch.disconnect();
+                                break;
+                            }
                         }
                         if target_watch.source == "local"
                             && want_showcase_broker
@@ -1797,7 +1958,9 @@ pub fn start_mqtt_client(config: Arc<Config>) {
                 });
 
                 for notification in connection.iter() {
-                    if CONFIG_GENERATION.load(Ordering::SeqCst) != observed_cfg_gen {
+                    if CONFIG_GENERATION.load(Ordering::SeqCst) != observed_cfg_gen
+                        || console_dropped.load(Ordering::Acquire)
+                    {
                         let _ = client.disconnect();
                         break;
                     }
@@ -1829,7 +1992,14 @@ pub fn start_mqtt_client(config: Arc<Config>) {
 
                 session_alive.store(false, Ordering::Release);
                 ready_signal().1.notify_all();
-                std::thread::sleep(Duration::from_secs(2));
+                if console_dropped.load(Ordering::Acquire) {
+                    presence.console_online = false;
+                    presence.consecutive_misses = 0;
+                    presence.next_delay_ms = ConsolePresenceState::PROBE_INTERVAL_MS;
+                    last_presence_check = Instant::now();
+                } else {
+                    std::thread::sleep(Duration::from_secs(2));
+                }
             }
         })
         .expect("Failed to spawn frontend-sync thread");
@@ -2679,6 +2849,48 @@ mod tests {
         assert_eq!(payload["video_max_duration_s"], 15);
         assert_eq!(payload["video_fps"], 30);
         assert_eq!(payload["render_card_in_stream"], true);
+    }
+
+    #[test]
+    fn test_console_presence_state_60s_cadence_and_confirm_retry() {
+        // Opt-in disabled -> manual behavior unchanged
+        assert!(!ConsolePresenceState::is_gating_active(
+            true,
+            false,
+            "192.168.1.133"
+        ));
+        assert!(ConsolePresenceState::resolve_effective_sync_enabled(
+            true,
+            false,
+            "192.168.1.133",
+            false
+        ));
+        // Empty console_host -> falls back to active safely
+        assert!(ConsolePresenceState::resolve_effective_sync_enabled(
+            true, true, "", false
+        ));
+
+        let mut st = ConsolePresenceState::new();
+        assert!(!st.console_online);
+        assert_eq!(
+            st.next_delay_ms,
+            ConsolePresenceState::INITIAL_PROBE_DELAY_MS
+        );
+
+        // Cabinet boots -> online immediately, next probe in 60s
+        assert!(st.record_probe(true));
+        assert!(st.console_online);
+        assert_eq!(st.next_delay_ms, 60_000);
+
+        // Single hiccup miss -> stays online, schedules 3s confirmation retry
+        assert!(!st.record_probe(false));
+        assert!(st.console_online);
+        assert_eq!(st.next_delay_ms, 3_000);
+
+        // Second consecutive miss -> transitions offline, next probe in 60s
+        assert!(st.record_probe(false));
+        assert!(!st.console_online);
+        assert_eq!(st.next_delay_ms, 60_000);
     }
 
     #[test]

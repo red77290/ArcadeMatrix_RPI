@@ -1037,6 +1037,8 @@ function initNetworkSettings() {
         sync_celebrate_events: document.getElementById('hw-mqtt-sync-celebrate-events')?.value !== 'false',
         sync_card_duration_sec: Math.max(5, Math.min(20, parseInt(document.getElementById('hw-mqtt-sync-card-duration')?.value, 10) || 8)),
         ra_web_api_key: document.getElementById('hw-mqtt-ra-web-api-key')?.value || '',
+        auto_sync_console_power: document.getElementById('hw-mqtt-auto-power')?.value === 'true',
+        console_host: (document.getElementById('hw-mqtt-console-host')?.value || document.getElementById('hw-mqtt-ip')?.value || '').trim(),
       };
       try {
         const res = await API.post('/api/system', { mqtt });
@@ -1417,6 +1419,12 @@ async function initSettings() {
     setVal('hw-mqtt-sync-celebrate-events', mqtt.sync_celebrate_events !== false ? 'true' : 'false');
     setVal('hw-mqtt-sync-card-duration', mqtt.sync_card_duration_sec ?? 8);
     setVal('hw-mqtt-ra-web-api-key', mqtt.ra_web_api_key || '');
+    setVal('hw-mqtt-auto-power', mqtt.auto_sync_console_power ? 'true' : 'false');
+    setVal('hw-mqtt-console-host', mqtt.console_host || '');
+    const sshIpEl = document.getElementById('hw-mqtt-ip');
+    if (sshIpEl && !sshIpEl.value && mqtt.console_host) {
+      sshIpEl.value = mqtt.console_host;
+    }
     setChk('ota-auto-check-enabled', sys.ota_auto_check !== false);
     if (typeof window.updateFrontendSyncShowcaseVisibility === 'function') {
       window.updateFrontendSyncShowcaseVisibility();

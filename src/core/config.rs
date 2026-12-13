@@ -340,6 +340,10 @@ pub struct MqttConfig {
     pub sync_card_duration_sec: u32,
     #[serde(default)]
     pub ra_web_api_key: String,
+    #[serde(default)]
+    pub auto_sync_console_power: bool,
+    #[serde(default)]
+    pub console_host: String,
 }
 
 fn default_true() -> bool {
@@ -683,6 +687,8 @@ impl Default for MqttConfig {
             sync_celebrate_events: true,
             sync_card_duration_sec: 8,
             ra_web_api_key: "".to_string(),
+            auto_sync_console_power: false,
+            console_host: "".to_string(),
         }
     }
 }

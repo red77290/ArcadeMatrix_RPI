@@ -677,6 +677,20 @@
                 </div>
               </div>
 
+              <div class="form-grid" style="margin-top: 1rem;">
+                <div class="form-group">
+                  <label data-i18n="fsync_auto_power">Auto-Switch on Console Power (60s)</label>
+                  <select id="hw-mqtt-auto-power" class="input">
+                    <option value="false" data-i18n="mqtt_opt_disabled">Disabled</option>
+                    <option value="true" data-i18n="mqtt_opt_enabled">Enabled</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label data-i18n="fsync_console_host">Console IP / Hostname</label>
+                  <input type="text" id="hw-mqtt-console-host" class="input" placeholder="192.168.1.133">
+                </div>
+              </div>
+
               <div id="group-fsync-ingame-options" style="margin-top: 1rem; padding: 1rem; border-radius: 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem;">
                   <strong style="font-size: 0.95rem;" data-i18n="fsync_pres_title">🎬 In-Game Showcase & Card Presentation</strong>

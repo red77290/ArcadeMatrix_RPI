@@ -1023,13 +1023,13 @@ function initNetworkSettings() {
         card_theme: document.getElementById('hw-mqtt-card-theme')?.value || 'tinted',
         include_poster: document.getElementById('hw-mqtt-include-poster')?.value !== 'false',
         include_synopsis: document.getElementById('hw-mqtt-include-synopsis')?.value !== 'false',
-        text_scroll_speed: document.getElementById('hw-mqtt-scroll-speed')?.value || 'normal',
+        text_scroll_speed: String(Math.max(1, Math.min(10, parseInt(document.getElementById('hw-mqtt-scroll-speed')?.value, 10) || 4))),
         jacket_panorama: document.getElementById('hw-mqtt-jacket-pano')?.value !== 'false',
         marquee_panorama: document.getElementById('hw-mqtt-marquee-pano')?.value === 'true',
         snapshot_panorama_count: Math.max(0, Math.min(5, parseInt(document.getElementById('hw-mqtt-snap-pano')?.value, 10) || 0)),
         include_video: document.getElementById('hw-mqtt-include-video')?.value !== 'false',
         video_max_duration_s: Math.max(2, Math.min(120, parseInt(document.getElementById('hw-mqtt-video-duration')?.value, 10) || 12)),
-        video_fps: parseInt(document.getElementById('hw-mqtt-video-fps')?.value, 10) || 15,
+        video_fps: Math.max(6, Math.min(60, parseInt(document.getElementById('hw-mqtt-video-fps')?.value, 10) || 15)),
         video_mode: document.getElementById('hw-mqtt-video-mode')?.value || 'auto_action',
         color_boost: document.getElementById('hw-mqtt-color-boost')?.value || 'auto',
         sync_show_hiscores: document.getElementById('hw-mqtt-sync-show-hiscores')?.value !== 'false',
@@ -1397,16 +1397,19 @@ async function initSettings() {
     setVal('hw-mqtt-card-source', mqtt.card_style_source || 'showcase_profile');
     setVal('hw-mqtt-card-intro', mqtt.include_card_intro !== false ? 'true' : 'false');
     setVal('hw-mqtt-card-layout', mqtt.card_layout || 'classic_split');
-    setVal('hw-mqtt-card-theme', mqtt.card_theme || 'tinted');
+    const normTheme = (mqtt.card_theme === 'crt_amber') ? 'amber_dmd' : (mqtt.card_theme === 'dark_oled' ? 'pure_black' : (mqtt.card_theme || 'tinted'));
+    setVal('hw-mqtt-card-theme', normTheme);
     setVal('hw-mqtt-include-poster', mqtt.include_poster !== false ? 'true' : 'false');
     setVal('hw-mqtt-include-synopsis', mqtt.include_synopsis !== false ? 'true' : 'false');
-    setVal('hw-mqtt-scroll-speed', mqtt.text_scroll_speed || 'normal');
+    const speedMap = { slow: '2', normal: '4', fast: '6', turbo: '10' };
+    const rawSpd = String(mqtt.text_scroll_speed ?? '4').trim().toLowerCase();
+    setVal('hw-mqtt-scroll-speed', speedMap[rawSpd] || String(Math.max(1, Math.min(10, parseInt(rawSpd, 10) || 4))));
     setVal('hw-mqtt-jacket-pano', mqtt.jacket_panorama !== false ? 'true' : 'false');
     setVal('hw-mqtt-marquee-pano', mqtt.marquee_panorama ? 'true' : 'false');
     setVal('hw-mqtt-snap-pano', mqtt.snapshot_panorama_count ?? 0);
     setVal('hw-mqtt-include-video', mqtt.include_video !== false ? 'true' : 'false');
     setVal('hw-mqtt-video-duration', mqtt.video_max_duration_s ?? 12);
-    setVal('hw-mqtt-video-fps', String(mqtt.video_fps ?? 15));
+    setVal('hw-mqtt-video-fps', String(Math.max(6, Math.min(60, parseInt(mqtt.video_fps ?? 15, 10) || 15))));
     setVal('hw-mqtt-video-mode', mqtt.video_mode || 'auto_action');
     setVal('hw-mqtt-color-boost', mqtt.color_boost || 'auto');
     setVal('hw-mqtt-sync-show-hiscores', mqtt.sync_show_hiscores !== false ? 'true' : 'false');

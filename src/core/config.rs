@@ -669,7 +669,7 @@ impl Default for MqttConfig {
             card_theme: "tinted".to_string(),
             include_poster: true,
             include_synopsis: true,
-            text_scroll_speed: "normal".to_string(),
+            text_scroll_speed: "4".to_string(),
             jacket_panorama: true,
             marquee_panorama: false,
             snapshot_panorama_count: 0,

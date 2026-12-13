@@ -749,17 +749,13 @@
                         <option value="tinted" data-i18n="fsync_theme_tinted">Tinted Accent</option>
                         <option value="poster_wash" data-i18n="fsync_theme_poster_wash">Poster Color Wash</option>
                         <option value="neon_border" data-i18n="fsync_theme_neon_border">Neon Arcade Border</option>
-                        <option value="crt_amber" data-i18n="fsync_theme_crt_amber">CRT Amber</option>
+                        <option value="amber_dmd" data-i18n="fsync_theme_crt_amber">CRT Amber</option>
                         <option value="pure_black" data-i18n="fsync_theme_pure_black">Pure Black OLED/DMD</option>
                       </select>
                     </div>
                     <div class="form-group">
-                      <label data-i18n="fsync_scroll_speed">Synopsis Scroll Speed</label>
-                      <select id="hw-mqtt-scroll-speed" class="input">
-                        <option value="slow" data-i18n="fsync_speed_slow">Slow</option>
-                        <option value="normal" data-i18n="fsync_speed_normal" selected>Normal</option>
-                        <option value="fast" data-i18n="fsync_speed_fast">Fast</option>
-                      </select>
+                      <label data-i18n="fsync_scroll_speed">Synopsis Scroll Speed (1-10)</label>
+                      <input type="number" id="hw-mqtt-scroll-speed" class="input" min="1" max="10" value="4">
                     </div>
                   </div>
                   <div class="form-grid" style="margin-top: 0.75rem;">
@@ -813,13 +809,8 @@
                       <input type="number" id="hw-mqtt-video-duration" class="input" min="2" max="120" value="12">
                     </div>
                     <div class="form-group">
-                      <label data-i18n="fsync_video_fps">Video FPS</label>
-                      <select id="hw-mqtt-video-fps" class="input">
-                        <option value="10">10 FPS</option>
-                        <option value="15" selected>15 FPS</option>
-                        <option value="20">20 FPS</option>
-                        <option value="25">25 FPS</option>
-                      </select>
+                      <label data-i18n="fsync_video_fps">Video FPS (6-60)</label>
+                      <input type="number" id="hw-mqtt-video-fps" class="input" min="6" max="60" value="15">
                     </div>
                   </div>
                   <div class="form-grid" style="margin-top: 0.75rem;">

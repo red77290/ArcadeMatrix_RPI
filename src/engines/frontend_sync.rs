@@ -401,21 +401,32 @@ pub fn build_ingame_queue_payload_with_sig(
     );
 
     if mqtt_cfg.card_style_source.eq_ignore_ascii_case("custom") {
+        let lower_theme = mqtt_cfg.card_theme.trim().to_ascii_lowercase();
+        let canon_theme = match lower_theme.as_str() {
+            "crt_amber" => "amber_dmd",
+            "dark_oled" => "pure_black",
+            other => other,
+        };
+        let lower_scroll = mqtt_cfg.text_scroll_speed.trim().to_ascii_lowercase();
+        let canon_scroll = match lower_scroll.as_str() {
+            "slow" => "2",
+            "normal" | "" => "4",
+            "fast" => "6",
+            "turbo" => "10",
+            other => other,
+        };
         obj.insert(
             "include_card_intro".to_string(),
             json!(mqtt_cfg.include_card_intro),
         );
         obj.insert("card_layout".to_string(), json!(mqtt_cfg.card_layout));
-        obj.insert("card_theme".to_string(), json!(mqtt_cfg.card_theme));
+        obj.insert("card_theme".to_string(), json!(canon_theme));
         obj.insert("include_poster".to_string(), json!(mqtt_cfg.include_poster));
         obj.insert(
             "include_synopsis".to_string(),
             json!(mqtt_cfg.include_synopsis),
         );
-        obj.insert(
-            "text_scroll_speed".to_string(),
-            json!(mqtt_cfg.text_scroll_speed),
-        );
+        obj.insert("text_scroll_speed".to_string(), json!(canon_scroll));
         obj.insert(
             "jacket_panorama".to_string(),
             json!(mqtt_cfg.jacket_panorama),
@@ -2657,12 +2668,16 @@ mod tests {
         let mut cfg = MqttConfig::default();
         cfg.card_style_source = "custom".to_string();
         cfg.card_layout = "hero_banner".to_string();
-        cfg.card_theme = "neon_border".to_string();
+        cfg.card_theme = "crt_amber".to_string();
+        cfg.text_scroll_speed = "normal".to_string();
         cfg.video_max_duration_s = 15;
+        cfg.video_fps = 30;
         let payload = build_ingame_queue_payload(&cfg, "snes", "Super Mario World", 128, 64, "en");
         assert_eq!(payload["card_layout"], "hero_banner");
-        assert_eq!(payload["card_theme"], "neon_border");
+        assert_eq!(payload["card_theme"], "amber_dmd");
+        assert_eq!(payload["text_scroll_speed"], "4");
         assert_eq!(payload["video_max_duration_s"], 15);
+        assert_eq!(payload["video_fps"], 30);
         assert_eq!(payload["render_card_in_stream"], true);
     }
 

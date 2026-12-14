@@ -221,6 +221,16 @@ impl ArcadeMatrixApp {
         // Graceful shutdown flag, shared with the render loop.
         let running = Arc::new(std::sync::atomic::AtomicBool::new(true));
 
+        let running_for_carousel = Arc::clone(&running);
+        let _ = std::thread::Builder::new()
+            .name("sign-carousel".to_string())
+            .spawn(move || {
+                while running_for_carousel.load(Ordering::Relaxed) {
+                    std::thread::sleep(std::time::Duration::from_secs(1));
+                    crate::engines::sign::SignPreemptController::global().advance_carousel_if_due();
+                }
+            });
+
         // Oneshot used by the render thread to notify the async runtime that it
         // exited on its own (e.g. a configuration change set reload_flag). Without
         // it, run() would await the shutdown signals forever after a self-restart.
@@ -300,6 +310,7 @@ struct RuntimeSnapshot {
     marquee_handle: EngineHandle,
     ingame_showcase_handle: EngineHandle,
     sync_celebration_handle: EngineHandle,
+    sign_preempt_handle: EngineHandle,
 }
 
 #[inline]
@@ -355,6 +366,10 @@ fn build_runtime_snapshot(
         engine_runtime.register_instance_handle("sync_celebration", "sync_celebration");
     engine_runtime.init_instance(sync_celebration_handle, &mut ctx, &empty_cfg);
 
+    let sign_preempt_handle =
+        engine_runtime.register_instance_handle("__sign_preempt__", "sign_preempt");
+    engine_runtime.init_instance(sign_preempt_handle, &mut ctx, &empty_cfg);
+
     engine_runtime.prune_inactive_instances(
         &active_instance_ids,
         &[
@@ -362,6 +377,7 @@ fn build_runtime_snapshot(
             marquee_handle,
             ingame_showcase_handle,
             sync_celebration_handle,
+            sign_preempt_handle,
         ],
     );
 
@@ -398,6 +414,7 @@ fn build_runtime_snapshot(
         marquee_handle,
         ingame_showcase_handle,
         sync_celebration_handle,
+        sign_preempt_handle,
     }
 }
 
@@ -481,10 +498,13 @@ impl ArcadeMatrixApp {
         let mut marquee_req_gen = crate::core::types::RequestIdGenerator::new(2001);
         let mut ingame_req_gen = crate::core::types::RequestIdGenerator::new(3001);
         let mut celebration_req_gen = crate::core::types::RequestIdGenerator::new(4001);
+        let mut sign_preempt_req_gen = crate::core::types::RequestIdGenerator::new(5001);
 
         let mut message_sync = ProducerSyncState::INIT;
         let mut marquee_sync = ProducerSyncState::INIT;
         let mut ingame_sync = ProducerSyncState::INIT;
+        let mut sign_preempt_sync = ProducerSyncState::INIT;
+        let mut last_sign_request_seq: u32 = 0;
         let mut rotation_sync = ProducerSyncState::INIT;
         let mut last_message_payload: Option<
             std::sync::Arc<crate::engines::message::MessagePayload>,
@@ -770,6 +790,32 @@ impl ArcadeMatrixApp {
                 }
             }
 
+            // 1d. Sync Priority 95 Vintage Arcade Sign Live Preemption Producer (Lock-Free, Zero Allocation)
+            {
+                let sign_snap =
+                    crate::engines::sign::SignPreemptController::global().load_snapshot();
+                if sign_snap.pinned {
+                    if !sign_preempt_sync.active || sign_snap.request_seq != last_sign_request_seq {
+                        last_sign_request_seq = sign_snap.request_seq;
+                        let req_id = sign_preempt_req_gen.next_id();
+                        let req = DisplayRequest::new(
+                            DisplaySourceId::SignPreempt,
+                            req_id,
+                            snapshot.sign_preempt_handle,
+                            DisplaySourceId::SignPreempt as u8,
+                            RequestLifecycle::Persistent,
+                            true,
+                            0,
+                        );
+                        arbiter.submit_request(req);
+                        sign_preempt_sync.update(true, req_id, snapshot.sign_preempt_handle);
+                    }
+                } else if sign_preempt_sync.active {
+                    arbiter.cancel_request(DisplaySourceId::SignPreempt, 0);
+                    sign_preempt_sync.update(false, 0, EngineHandle::NULL);
+                }
+            }
+
             // 2. Sync Rotation Producer
             let rotation_entry_changed = if !snapshot.rotation.is_empty() {
                 let curr_idx = rotation_manager.current_index() % snapshot.rotation.len();
@@ -828,6 +874,7 @@ impl ArcadeMatrixApp {
                                 snapshot.marquee_handle,
                                 snapshot.ingame_showcase_handle,
                                 snapshot.sync_celebration_handle,
+                                snapshot.sign_preempt_handle,
                             ],
                             None,
                         );
@@ -845,6 +892,7 @@ impl ArcadeMatrixApp {
                             snapshot.marquee_handle,
                             snapshot.ingame_showcase_handle,
                             snapshot.sync_celebration_handle,
+                            snapshot.sign_preempt_handle,
                         ],
                         None,
                     );

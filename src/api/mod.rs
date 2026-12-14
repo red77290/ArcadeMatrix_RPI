@@ -8,6 +8,7 @@ pub mod history;
 pub mod openweathermap;
 pub mod ota;
 pub mod server;
+pub mod signs;
 pub mod spotify;
 pub mod stock_provider;
 pub mod weather_provider;

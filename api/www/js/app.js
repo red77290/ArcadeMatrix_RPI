@@ -1,7 +1,7 @@
-import { API } from './api.js';
+import { API, authHeaders } from './api.js';
 import { t, setLanguage, SUPPORTED_LANGUAGES } from './i18n.js';
 import './components/toast.js';
-import { initDynamicEngines, GLOBAL_TIMEZONES } from './dynamic_engines.js';
+import { initDynamicEngines, invalidateCachedEndpoint, GLOBAL_TIMEZONES } from './dynamic_engines.js';
 import { initGifLibrary } from './gif_library.js';
 
 let selectedOtaFile = null;
@@ -189,6 +189,10 @@ export function switchPage(pageName) {
   const overlay = document.getElementById('sidebar-overlay');
   if (sidebar) sidebar.classList.remove('open');
   if (overlay) overlay.classList.remove('open');
+
+  if (pageName === 'signs') {
+    initSignsStudio();
+  }
 }
 window.switchPage = switchPage;
 window.switchToPage = switchPage;
@@ -1593,5 +1597,484 @@ async function initSettings() {
     });
   }
 }
+
+// ============================================================================
+// Vintage Arcade Signs Studio — Live HUB75 DMD Max-Priority Preemption & Sync
+// ============================================================================
+let _signsBound = false;
+let _signsLiveTimer = null;
+let _signsSyncPollTimer = null;
+const _signsUiState = {
+  catalog: [],
+  selectedCat: 'all',
+  searchQuery: '',
+  pinned: false,
+  carousel: false,
+  selectedId: 'mikado_neon',
+  resolvedId: 'mikado_neon',
+  mode3d: 'auto',
+  wheelPalette: 'auto',
+  fiberSpeed: 1.1,
+  neonGlow: 1.05,
+  speed3d: 1.0,
+  depth3d: 1.0,
+  gasFlicker: 0.20,
+  ledBloom: 0.25,
+  coreIntensity: 1.0,
+  yawOffset: 0.0,
+  pitchOffset: 0.0,
+  layers: { body: true, box: true, neon: true, fiber: true, sweep: true }
+};
+
+function _collectSignsLivePayload(extra) {
+  return Object.assign({
+    mode3d: _signsUiState.mode3d,
+    wheelPalette: _signsUiState.wheelPalette,
+    fiberSpeed: _signsUiState.fiberSpeed,
+    neonGlow: _signsUiState.neonGlow,
+    speed3d: _signsUiState.speed3d,
+    depth3d: _signsUiState.depth3d,
+    gasFlicker: _signsUiState.gasFlicker,
+    ledBloom: _signsUiState.ledBloom,
+    coreIntensity: _signsUiState.coreIntensity,
+    yawOffset: _signsUiState.yawOffset,
+    pitchOffset: _signsUiState.pitchOffset,
+    layers: Object.assign({}, _signsUiState.layers)
+  }, extra || {});
+}
+
+function _scheduleSignsLivePush(extra) {
+  if (_signsLiveTimer) clearTimeout(_signsLiveTimer);
+  _signsLiveTimer = setTimeout(async () => {
+    _signsLiveTimer = null;
+    try {
+      await API.post('/api/signs/live', _collectSignsLivePayload(extra));
+    } catch (err) {
+      console.warn('[Signs] Live update failed:', err);
+    }
+  }, extra && extra.ignite ? 0 : 70);
+}
+
+function _syncSignsDomFromState() {
+  const badge = document.getElementById('signs-mode-badge');
+  if (badge) {
+    if (_signsUiState.pinned) {
+      badge.textContent = t('signs_badge_preempt', '⚡ MAX PREEMPTION');
+      badge.style.background = 'rgba(0, 229, 255, 0.2)';
+      badge.style.color = '#00e5ff';
+      badge.style.borderColor = 'rgba(0, 229, 255, 0.45)';
+    } else {
+      badge.textContent = t('signs_badge_idle', 'Playlist (Idle)');
+      badge.style.background = '';
+      badge.style.color = '';
+      badge.style.borderColor = '';
+    }
+  }
+
+  const pinBtn = document.getElementById('btn-signs-pin');
+  if (pinBtn) {
+    pinBtn.textContent = _signsUiState.pinned
+      ? t('signs_btn_unpin', '🔓 Release (Resume Rotation)')
+      : t('signs_btn_pin', '📌 Pin Sign (Max Priority)');
+    pinBtn.className = _signsUiState.pinned ? 'btn btn-danger' : 'btn btn-primary';
+  }
+
+  const carBtn = document.getElementById('btn-signs-carousel');
+  if (carBtn) {
+    carBtn.textContent = _signsUiState.carousel
+      ? t('signs_btn_carousel_on', '🔄 Carousel: ON')
+      : t('signs_btn_carousel_off', '🔄 Carousel: OFF');
+    carBtn.className = _signsUiState.carousel ? 'btn btn-primary' : 'btn btn-secondary';
+  }
+
+  document.querySelectorAll('.signs-m3d-btn').forEach(btn => {
+    const active = btn.getAttribute('data-m3d') === _signsUiState.mode3d;
+    btn.className = active ? 'btn btn-sm btn-primary signs-m3d-btn' : 'btn btn-sm btn-secondary signs-m3d-btn';
+  });
+
+  document.querySelectorAll('.signs-layer-chip').forEach(chip => {
+    const key = chip.getAttribute('data-layer');
+    const on = Boolean(_signsUiState.layers[key]);
+    chip.className = on ? 'btn btn-sm btn-primary signs-layer-chip' : 'btn btn-sm btn-secondary signs-layer-chip';
+    chip.style.opacity = on ? '1' : '0.55';
+  });
+
+  const setRng = (rngId, valId, val, fmtFn) => {
+    const r = document.getElementById(rngId);
+    const v = document.getElementById(valId);
+    if (r) r.value = String(val);
+    if (v) v.textContent = fmtFn(val);
+  };
+  setRng('signs-rng-fiber', 'signs-val-fiber', _signsUiState.fiberSpeed, x => `${Number(x).toFixed(2).replace(/0$/, '')}×`);
+  setRng('signs-rng-neon', 'signs-val-neon', _signsUiState.neonGlow, x => `${Math.round(Number(x) * 100)}%`);
+  setRng('signs-rng-speed3d', 'signs-val-speed3d', _signsUiState.speed3d, x => `${Number(x).toFixed(2).replace(/0$/, '')}×`);
+  setRng('signs-rng-depth3d', 'signs-val-depth3d', _signsUiState.depth3d, x => `${Math.round(Number(x) * 100)}%`);
+  setRng('signs-rng-flicker', 'signs-val-flicker', _signsUiState.gasFlicker, x => `${Math.round(Number(x) * 100)}%`);
+  setRng('signs-rng-bloom', 'signs-val-bloom', _signsUiState.ledBloom, x => `${Math.round(Number(x) * 100)}%`);
+  setRng('signs-rng-core', 'signs-val-core', _signsUiState.coreIntensity, x => `${Math.round(Number(x) * 100)}%`);
+  setRng('signs-rng-yaw', 'signs-val-yaw', _signsUiState.yawOffset, x => `${Math.round(Number(x) * 180 / Math.PI)}°`);
+  setRng('signs-rng-pitch', 'signs-val-pitch', _signsUiState.pitchOffset, x => `${Math.round(Number(x) * 180 / Math.PI)}°`);
+
+  const wheelSel = document.getElementById('signs-sel-wheel');
+  if (wheelSel) wheelSel.value = _signsUiState.wheelPalette || 'auto';
+}
+
+function _renderSignsCatalogGrid() {
+  const grid = document.getElementById('signs-catalog-grid');
+  const countBadge = document.getElementById('signs-count-badge');
+  if (!grid) return;
+
+  const signItems = _signsUiState.catalog.filter(it => !it.preset);
+  if (countBadge) {
+    countBadge.textContent = `VSG1 · ${signItems.length}`;
+  }
+
+  const q = (_signsUiState.searchQuery || '').trim().toLowerCase();
+  const cat = _signsUiState.selectedCat || 'all';
+  const filtered = signItems.filter(it => {
+    if (cat !== 'all' && it.category && it.category !== cat) return false;
+    if (q) {
+      const hay = `${it.value || ''} ${it.label || ''} ${it.category || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  grid.innerHTML = '';
+  filtered.forEach(it => {
+    const isActive = (it.value === _signsUiState.selectedId) || (it.value === _signsUiState.resolvedId);
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'btn btn-secondary';
+    card.style.cssText = [
+      'display:flex',
+      'flex-direction:column',
+      'align-items:flex-start',
+      'justify-content:space-between',
+      'text-align:left',
+      'padding:0.55rem 0.7rem',
+      'border-radius:8px',
+      'min-height:64px',
+      isActive
+        ? 'border:1px solid #00e5ff; background:rgba(0,229,255,0.16); box-shadow:0 0 12px rgba(0,229,255,0.22);'
+        : 'border:1px solid rgba(255,255,255,0.1); background:rgba(255,255,255,0.04);'
+    ].join(';');
+
+    const topRow = document.createElement('div');
+    topRow.style.cssText = 'display:flex; width:100%; justify-content:space-between; align-items:center; gap:0.35rem;';
+    const titleSpan = document.createElement('strong');
+    titleSpan.style.cssText = 'font-size:0.82rem; line-height:1.2; color:#fff; overflow:hidden; text-overflow:ellipsis;';
+    titleSpan.textContent = it.label || it.value;
+    topRow.appendChild(titleSpan);
+
+    const srcTag = document.createElement('span');
+    srcTag.style.cssText = 'font-size:0.65rem; padding:1px 5px; border-radius:4px; font-family:monospace; opacity:0.85; ' +
+      (it.fromSd ? 'background:rgba(46,229,133,0.2); color:#2ee585;' : 'background:rgba(255,255,255,0.1); color:#cbd5e1;');
+    srcTag.textContent = it.fromSd ? 'DISK' : 'ROM';
+    topRow.appendChild(srcTag);
+
+    const metaRow = document.createElement('div');
+    metaRow.style.cssText = 'display:flex; width:100%; justify-content:space-between; align-items:center; margin-top:0.3rem; font-size:0.7rem; color:var(--text-muted); font-family:monospace;';
+    const slugSpan = document.createElement('span');
+    slugSpan.textContent = it.value;
+    metaRow.appendChild(slugSpan);
+    if (it.bytes) {
+      const szSpan = document.createElement('span');
+      szSpan.textContent = `${(Number(it.bytes) / 1024).toFixed(1)}K`;
+      metaRow.appendChild(szSpan);
+    }
+
+    card.appendChild(topRow);
+    card.appendChild(metaRow);
+
+    card.addEventListener('click', async () => {
+      _signsUiState.selectedId = it.value;
+      _signsUiState.resolvedId = it.value;
+      try {
+        await API.post('/api/signs/preempt', _collectSignsLivePayload({
+          id: it.value,
+          carousel: _signsUiState.carousel
+        }));
+        _signsUiState.pinned = true;
+        _syncSignsDomFromState();
+        _renderSignsCatalogGrid();
+        window.showToast(`${t('signs_toast_pinned', 'Sign pinned in Max-Priority Preemption on DMD')}: ${it.label || it.value}`, 'success');
+      } catch (err) {
+        window.showToast(err.message || 'Failed to pin sign', 'error');
+      }
+    });
+
+    grid.appendChild(card);
+  });
+}
+
+function _startSignsSyncPolling() {
+  if (_signsSyncPollTimer) clearInterval(_signsSyncPollTimer);
+  const wrap = document.getElementById('signs-sync-progress-wrap');
+  const fill = document.getElementById('signs-sync-progress-fill');
+  const lbl = document.getElementById('signs-sync-progress-label');
+  const syncBtn = document.getElementById('btn-signs-sync-gh');
+  if (wrap) wrap.style.display = 'block';
+  if (syncBtn) syncBtn.disabled = true;
+
+  _signsSyncPollTimer = setInterval(async () => {
+    try {
+      const st = await API.get('/api/signs/sync-status');
+      const done = Number(st.completed || 0);
+      const tot = Math.max(1, Number(st.total || 42));
+      const pct = Math.min(100, Math.round((done * 100) / tot));
+      if (fill) fill.style.width = `${pct}%`;
+      const blankTag = st.dmdBlanked ? ` · [${t('signs_sync_dmd_blanked', 'DMD LEDs BLANKED')}]` : '';
+      const slugTag = st.currentSlug ? ` — ${st.currentSlug}.vsg` : '';
+      if (lbl) lbl.textContent = `${done} / ${tot} (.vsg)${slugTag}${blankTag}`;
+
+      if (st.state === 'done') {
+        clearInterval(_signsSyncPollTimer);
+        _signsSyncPollTimer = null;
+        if (syncBtn) syncBtn.disabled = false;
+        if (fill) fill.style.width = '100%';
+        invalidateCachedEndpoint('/api/signs');
+        const list = await API.get('/api/signs');
+        if (Array.isArray(list)) _signsUiState.catalog = list;
+        _renderSignsCatalogGrid();
+        window.showToast(t('signs_toast_synced', 'GitHub Sign Catalog synced to signs/ directory'), 'success');
+      } else if (st.state === 'error') {
+        clearInterval(_signsSyncPollTimer);
+        _signsSyncPollTimer = null;
+        if (syncBtn) syncBtn.disabled = false;
+        if (lbl) lbl.textContent = `Error: ${st.error || 'Sync failed'}`;
+        window.showToast(st.error || 'GitHub catalog sync failed', 'error');
+      }
+    } catch (_) {}
+  }, 500);
+}
+
+async function initSignsStudio() {
+  if (!_signsBound) {
+    _signsBound = true;
+
+    const pinBtn = document.getElementById('btn-signs-pin');
+    if (pinBtn) {
+      pinBtn.addEventListener('click', async () => {
+        try {
+          if (_signsUiState.pinned) {
+            await API.delete('/api/signs/preempt');
+            _signsUiState.pinned = false;
+            _syncSignsDomFromState();
+            window.showToast(t('signs_toast_resumed', 'Preemption released — normal engine rotation resumed'), 'info');
+          } else {
+            const targetId = _signsUiState.selectedId || 'mikado_neon';
+            await API.post('/api/signs/preempt', _collectSignsLivePayload({
+              id: targetId,
+              carousel: _signsUiState.carousel
+            }));
+            _signsUiState.pinned = true;
+            _syncSignsDomFromState();
+            _renderSignsCatalogGrid();
+            window.showToast(t('signs_toast_pinned', 'Sign pinned in Max-Priority Preemption on DMD'), 'success');
+          }
+        } catch (err) {
+          window.showToast(err.message || 'Preemption request failed', 'error');
+        }
+      });
+    }
+
+    const igniteBtn = document.getElementById('btn-signs-ignite');
+    if (igniteBtn) {
+      igniteBtn.addEventListener('click', () => {
+        _scheduleSignsLivePush({ ignite: true });
+      });
+    }
+
+    const carBtn = document.getElementById('btn-signs-carousel');
+    if (carBtn) {
+      carBtn.addEventListener('click', async () => {
+        _signsUiState.carousel = !_signsUiState.carousel;
+        _syncSignsDomFromState();
+        if (!_signsUiState.pinned && _signsUiState.carousel) {
+          const catTarget = (_signsUiState.selectedCat && _signsUiState.selectedCat !== 'all')
+            ? `cat_${_signsUiState.selectedCat}`
+            : 'random';
+          try {
+            await API.post('/api/signs/preempt', _collectSignsLivePayload({
+              id: catTarget,
+              carousel: true
+            }));
+            _signsUiState.pinned = true;
+            _syncSignsDomFromState();
+          } catch (_) {}
+        } else {
+          _scheduleSignsLivePush({ carousel: _signsUiState.carousel });
+        }
+      });
+    }
+
+    document.querySelectorAll('.signs-m3d-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        _signsUiState.mode3d = btn.getAttribute('data-m3d') || 'auto';
+        _syncSignsDomFromState();
+        _scheduleSignsLivePush();
+      });
+    });
+
+    document.querySelectorAll('.signs-layer-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        const key = chip.getAttribute('data-layer');
+        if (!key) return;
+        _signsUiState.layers[key] = !_signsUiState.layers[key];
+        _syncSignsDomFromState();
+        _scheduleSignsLivePush();
+      });
+    });
+
+    const bindSlider = (id, prop) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener('input', () => {
+        _signsUiState[prop] = parseFloat(el.value);
+        _syncSignsDomFromState();
+        _scheduleSignsLivePush();
+      });
+    };
+    bindSlider('signs-rng-fiber', 'fiberSpeed');
+    bindSlider('signs-rng-neon', 'neonGlow');
+    bindSlider('signs-rng-speed3d', 'speed3d');
+    bindSlider('signs-rng-depth3d', 'depth3d');
+    bindSlider('signs-rng-flicker', 'gasFlicker');
+    bindSlider('signs-rng-bloom', 'ledBloom');
+    bindSlider('signs-rng-core', 'coreIntensity');
+    bindSlider('signs-rng-yaw', 'yawOffset');
+    bindSlider('signs-rng-pitch', 'pitchOffset');
+
+    const wheelSel = document.getElementById('signs-sel-wheel');
+    if (wheelSel) {
+      wheelSel.addEventListener('change', () => {
+        _signsUiState.wheelPalette = wheelSel.value || 'auto';
+        _scheduleSignsLivePush();
+      });
+    }
+
+    const resetAngleBtn = document.getElementById('btn-signs-reset-angle');
+    if (resetAngleBtn) {
+      resetAngleBtn.addEventListener('click', () => {
+        _signsUiState.yawOffset = 0;
+        _signsUiState.pitchOffset = 0;
+        _syncSignsDomFromState();
+        _scheduleSignsLivePush();
+      });
+    }
+
+    document.querySelectorAll('.signs-cat-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        _signsUiState.selectedCat = btn.getAttribute('data-cat') || 'all';
+        document.querySelectorAll('.signs-cat-btn').forEach(b => {
+          const on = b.getAttribute('data-cat') === _signsUiState.selectedCat;
+          b.className = on ? 'btn btn-sm btn-primary signs-cat-btn' : 'btn btn-sm btn-secondary signs-cat-btn';
+        });
+        _renderSignsCatalogGrid();
+      });
+    });
+
+    const searchEl = document.getElementById('signs-search-input');
+    if (searchEl) {
+      searchEl.addEventListener('input', () => {
+        _signsUiState.searchQuery = searchEl.value || '';
+        _renderSignsCatalogGrid();
+      });
+    }
+
+    const uploadInput = document.getElementById('signs-file-upload');
+    if (uploadInput) {
+      uploadInput.addEventListener('change', async () => {
+        const file = uploadInput.files && uploadInput.files[0];
+        uploadInput.value = '';
+        if (!file) return;
+        const rawSlug = file.name.replace(/\.vsg$/i, '').toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+        try {
+          const buf = await file.arrayBuffer();
+          const res = await fetch(`/api/signs/upload?id=${encodeURIComponent(rawSlug || 'custom_sign')}`, {
+            method: 'POST',
+            headers: authHeaders({ 'Content-Type': 'application/octet-stream' }),
+            body: buf
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`);
+          invalidateCachedEndpoint('/api/signs');
+          const list = await API.get('/api/signs');
+          if (Array.isArray(list)) _signsUiState.catalog = list;
+          const savedId = data.id || rawSlug;
+          _signsUiState.selectedId = savedId;
+          _signsUiState.resolvedId = savedId;
+          await API.post('/api/signs/preempt', _collectSignsLivePayload({ id: savedId }));
+          _signsUiState.pinned = true;
+          _syncSignsDomFromState();
+          _renderSignsCatalogGrid();
+          window.showToast(`${t('signs_toast_uploaded', 'Binary .vsg sign saved to signs/ directory')}: ${savedId}`, 'success');
+        } catch (err) {
+          window.showToast(err.message || 'Failed to upload .vsg file', 'error');
+        }
+      });
+    }
+
+    const syncBtn = document.getElementById('btn-signs-sync-gh');
+    if (syncBtn) {
+      syncBtn.addEventListener('click', async () => {
+        try {
+          await API.post('/api/signs/sync', {});
+          _startSignsSyncPolling();
+        } catch (err) {
+          window.showToast(err.message || 'Failed to start GitHub sync', 'error');
+        }
+      });
+    }
+  }
+
+  try {
+    const [catalog, st] = await Promise.all([
+      API.get('/api/signs').catch(() => []),
+      API.get('/api/signs/state').catch(() => null)
+    ]);
+    if (Array.isArray(catalog)) {
+      _signsUiState.catalog = catalog;
+    }
+    if (st && typeof st === 'object') {
+      _signsUiState.pinned = Boolean(st.pinned);
+      _signsUiState.carousel = Boolean(st.carousel);
+      if (st.id) _signsUiState.selectedId = st.id;
+      if (st.resolvedId) _signsUiState.resolvedId = st.resolvedId;
+      if (st.mode3d) _signsUiState.mode3d = st.mode3d;
+      if (st.wheelPalette) _signsUiState.wheelPalette = st.wheelPalette;
+      if (typeof st.fiberSpeed === 'number') _signsUiState.fiberSpeed = st.fiberSpeed;
+      if (typeof st.neonGlow === 'number') _signsUiState.neonGlow = st.neonGlow;
+      if (typeof st.speed3d === 'number') _signsUiState.speed3d = st.speed3d;
+      if (typeof st.depth3d === 'number') _signsUiState.depth3d = st.depth3d;
+      if (typeof st.gasFlicker === 'number') _signsUiState.gasFlicker = st.gasFlicker;
+      if (typeof st.ledBloom === 'number') _signsUiState.ledBloom = st.ledBloom;
+      if (typeof st.coreIntensity === 'number') _signsUiState.coreIntensity = st.coreIntensity;
+      if (typeof st.yawOffset === 'number') _signsUiState.yawOffset = st.yawOffset;
+      if (typeof st.pitchOffset === 'number') _signsUiState.pitchOffset = st.pitchOffset;
+      if (st.layers && typeof st.layers === 'object') {
+        _signsUiState.layers = Object.assign(_signsUiState.layers, st.layers);
+      }
+    }
+    _syncSignsDomFromState();
+    _renderSignsCatalogGrid();
+
+    const syncSt = await API.get('/api/signs/sync-status').catch(() => null);
+    if (syncSt && syncSt.state === 'running') {
+      _startSignsSyncPolling();
+    }
+  } catch (err) {
+    console.warn('[Signs] Failed to load state:', err);
+  }
+}
+
+window.refreshSignsStudioLang = function() {
+  if (document.getElementById('page-signs')) {
+    _syncSignsDomFromState();
+    _renderSignsCatalogGrid();
+  }
+};
+
 
 

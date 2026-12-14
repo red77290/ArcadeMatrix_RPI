@@ -1,6 +1,7 @@
 pub mod agenda;
 pub mod agenda_ics;
 pub mod anime_showcase;
+pub mod builtin_signs;
 pub mod clock;
 pub mod clocks;
 pub mod crypto;
@@ -19,6 +20,7 @@ pub mod mqtt_data;
 pub mod renderers;
 pub mod retro_games;
 pub mod series_showcase;
+pub mod sign;
 pub mod spotify;
 pub mod stock;
 pub mod sysinfo;

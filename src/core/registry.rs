@@ -56,6 +56,8 @@ impl EngineRegistry {
             "anime_showcase" => 20,
             "agenda" => 21,
             "sync_celebration" => 22,
+            "sign" => 23,
+            "sign_preempt" => 24,
             _ => 0,
         }
     }
@@ -84,6 +86,8 @@ impl EngineRegistry {
             20 => Some("anime_showcase"),
             21 => Some("agenda"),
             22 => Some("sync_celebration"),
+            23 => Some("sign"),
+            24 => Some("sign_preempt"),
             _ => None,
         }
     }
@@ -132,6 +136,8 @@ impl EngineRuntime {
             Box::new(crate::engines::frontend_sync::InGameShowcaseEngine::new())
         } else if engine_id_str == "sync_celebration" {
             Box::new(crate::engines::frontend_sync::SyncCelebrationEngine::new())
+        } else if engine_id_str == "sign_preempt" {
+            crate::engines::sign::create_sign_preempt_engine()
         } else {
             let desc = EngineRegistry::get_descriptor(engine_id_str)?;
             if !desc.available {

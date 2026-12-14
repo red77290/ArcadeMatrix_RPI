@@ -38,6 +38,9 @@
         <li class="nav-item" data-page="media">
           <span class="icon">🎬</span> <span data-i18n="nav_media">Media</span>
         </li>
+        <li class="nav-item" data-page="signs">
+          <span class="icon">🪧</span> <span data-i18n="nav_signs">Signs</span>
+        </li>
         <li class="nav-item" data-page="message">
           <span class="icon">💬</span> <span data-i18n="nav_message">Message</span>
         </li>
@@ -278,6 +281,146 @@
             </div>
           </div>
           <button id="btn-send-message" class="btn btn-primary" style="margin-top: 1.5rem;" data-i18n="msg_send_btn">Send to Matrix 🚀</button>
+        </div>
+      </section>
+
+      <!-- Vintage Arcade Signs Page (Live DMD Max-Priority Preemption Controller) -->
+      <section id="page-signs" class="page">
+        <header class="page-header">
+          <div class="header-left">
+            <button class="mobile-menu-btn" onclick="toggleSidebar()">☰</button>
+            <h1>🪧 <span data-i18n="signs_page_title">Vintage Arcade Signs (Live DMD)</span></h1>
+          </div>
+          <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+            <span id="signs-count-badge" class="badge">VSG1</span>
+            <span id="signs-mode-badge" class="status-badge" data-i18n="signs_badge_idle">Playlist (Idle)</span>
+          </div>
+        </header>
+
+        <div class="card glass shadow" style="margin-bottom: 1.25rem;">
+          <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; flex-wrap:wrap;">
+            <div>
+              <h3>⚡ <span data-i18n="signs_live_title">Live HUB75 DMD Preemption Controller</span></h3>
+              <p class="text-muted" style="margin:0.25rem 0 0 0;" data-i18n="signs_live_desc">Pin any vector arcade sign in Max-Priority Preemption (like FrontendSync) and tune 60 FPS light physics &amp; 3D extrusion live directly on your physical DMD panel. To schedule multiple sign presets in normal playlist rotation, add Vintage Arcade Sign instances in Display.</p>
+            </div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button type="button" id="btn-signs-pin" class="btn btn-primary" data-i18n="signs_btn_pin">📌 Pin Sign (Max Priority)</button>
+              <button type="button" id="btn-signs-ignite" class="btn btn-warning" data-i18n="signs_btn_ignite">⚡ Starter Ballast</button>
+              <button type="button" id="btn-signs-carousel" class="btn btn-secondary" data-i18n="signs_btn_carousel_off">🔄 Carousel: OFF</button>
+            </div>
+          </div>
+
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem; flex-wrap:wrap; margin-top:1rem; padding-top:0.85rem; border-top:1px solid var(--glass-border);">
+            <div style="display:flex; align-items:center; gap:0.45rem; flex-wrap:wrap;">
+              <strong style="font-size:0.82rem; color:var(--text-muted);" data-i18n="field_sign_mode_3d">3D Projection Mode</strong>
+              <div id="signs-mode3d-group" style="display:inline-flex; flex-wrap:wrap; gap:0.35rem;">
+                <button type="button" class="btn btn-sm btn-secondary signs-m3d-btn" data-m3d="auto" data-i18n="opt_sign_mode_auto">Auto (Sign Recipe)</button>
+                <button type="button" class="btn btn-sm btn-secondary signs-m3d-btn" data-m3d="2d" data-i18n="opt_sign_mode_2d">2D Front</button>
+                <button type="button" class="btn btn-sm btn-secondary signs-m3d-btn" data-m3d="spin360" data-i18n="opt_sign_mode_spin360">3D 360° Spin</button>
+                <button type="button" class="btn btn-sm btn-secondary signs-m3d-btn" data-m3d="gimbal" data-i18n="opt_sign_mode_gimbal">3D Gimbal</button>
+                <button type="button" class="btn btn-sm btn-secondary signs-m3d-btn" data-m3d="cube4" data-i18n="opt_sign_mode_cube4">3D Akihabara Cube</button>
+              </div>
+            </div>
+            <a href="https://red77290.github.io/arcadematrix_sign_studio/" target="_blank" rel="noopener" class="btn btn-sm btn-secondary" style="text-decoration:none;" data-i18n="signs_btn_open_studio">✦ Open Sign Creator Studio</a>
+          </div>
+
+          <div style="margin-top:1rem; padding:0.9rem; border-radius:10px; background:rgba(0,0,0,0.28); border:1px solid var(--glass-border);">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem; flex-wrap:wrap; margin-bottom:0.85rem;">
+              <strong style="font-size:0.78rem; letter-spacing:0.07em; color:var(--accent-primary, #00e5ff);" data-i18n="signs_physics_header">LIGHT PHYSICS &amp; 3D DEPTH (60 FPS LIVE ON DMD)</strong>
+              <div id="signs-layer-group" style="display:flex; flex-wrap:wrap; gap:0.4rem;">
+                <button type="button" class="btn btn-sm btn-primary signs-layer-chip" data-layer="body" data-i18n="signs_layer_body">Logo / Tubes</button>
+                <button type="button" class="btn btn-sm btn-primary signs-layer-chip" data-layer="box" data-i18n="signs_layer_box">Acrylic Lightbox</button>
+                <button type="button" class="btn btn-sm btn-primary signs-layer-chip" data-layer="neon" data-i18n="signs_layer_neon">Gas Neon Halo</button>
+                <button type="button" class="btn btn-sm btn-primary signs-layer-chip" data-layer="fiber" data-i18n="signs_layer_fiber">Optic Fibers / Bulbs</button>
+                <button type="button" class="btn btn-sm btn-primary signs-layer-chip" data-layer="sweep" data-i18n="signs_layer_sweep">Chrome / Spots</button>
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <div class="form-group">
+                <label style="display:flex; justify-content:space-between;"><span data-i18n="field_sign_fiber_speed">Fiber Wheel Speed</span> <strong id="signs-val-fiber">1.1×</strong></label>
+                <input type="range" id="signs-rng-fiber" min="0" max="3.0" step="0.05" value="1.1">
+              </div>
+              <div class="form-group">
+                <label style="display:flex; justify-content:space-between;"><span data-i18n="field_sign_neon_glow">Gas Neon Halo</span> <strong id="signs-val-neon">105%</strong></label>
+                <input type="range" id="signs-rng-neon" min="0" max="2.2" step="0.05" value="1.05">
+              </div>
+              <div class="form-group">
+                <label style="display:flex; justify-content:space-between;"><span data-i18n="field_sign_3d_speed">3D Rotation Speed</span> <strong id="signs-val-speed3d">1.0×</strong></label>
+                <input type="range" id="signs-rng-speed3d" min="0" max="2.5" step="0.05" value="1.0">
+              </div>
+              <div class="form-group">
+                <label style="display:flex; justify-content:space-between;"><span data-i18n="field_sign_3d_depth">3D Extrusion Depth</span> <strong id="signs-val-depth3d">100%</strong></label>
+                <input type="range" id="signs-rng-depth3d" min="0.15" max="2.2" step="0.05" value="1.0">
+              </div>
+              <div class="form-group">
+                <label style="display:flex; justify-content:space-between;"><span data-i18n="field_sign_gas_flicker">Gas Micro-Flicker</span> <strong id="signs-val-flicker">20%</strong></label>
+                <input type="range" id="signs-rng-flicker" min="0" max="1.0" step="0.02" value="0.20">
+              </div>
+              <div class="form-group">
+                <label style="display:flex; justify-content:space-between;"><span data-i18n="field_sign_led_bloom">Optical LED Bloom</span> <strong id="signs-val-bloom">25%</strong></label>
+                <input type="range" id="signs-rng-bloom" min="0" max="1.0" step="0.05" value="0.25">
+              </div>
+              <div class="form-group">
+                <label style="display:flex; justify-content:space-between;"><span data-i18n="field_sign_core_intensity">Tube / Spot Core</span> <strong id="signs-val-core">100%</strong></label>
+                <input type="range" id="signs-rng-core" min="0.5" max="1.6" step="0.05" value="1.0">
+              </div>
+              <div class="form-group">
+                <label data-i18n="field_sign_wheel_palette">Dichroic Color Wheel</label>
+                <select id="signs-sel-wheel" class="input">
+                  <option value="auto" data-i18n="opt_sign_wheel_auto">Auto (Sign Recipe)</option>
+                  <option value="rainbow" data-i18n="opt_sign_wheel_rainbow">Halogen Rainbow</option>
+                  <option value="sega" data-i18n="opt_sign_wheel_sega">SEGA Cyan / Blue</option>
+                  <option value="gold_cyan" data-i18n="opt_sign_wheel_gold_cyan">Arcade Gold / Cyan</option>
+                  <option value="danmaku" data-i18n="opt_sign_wheel_danmaku">Cave Danmaku Pink</option>
+                  <option value="xbox" data-i18n="opt_sign_wheel_xbox">Xbox Neon Green</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label style="display:flex; justify-content:space-between;"><span data-i18n="signs_yaw_label">Manual 3D Yaw</span> <strong id="signs-val-yaw">0°</strong></label>
+                <input type="range" id="signs-rng-yaw" min="-3.14" max="3.14" step="0.05" value="0">
+              </div>
+              <div class="form-group">
+                <label style="display:flex; justify-content:space-between;"><span data-i18n="signs_pitch_label">Manual 3D Pitch</span> <strong id="signs-val-pitch">0°</strong></label>
+                <div style="display:flex; gap:0.5rem; align-items:center;">
+                  <input type="range" id="signs-rng-pitch" min="-0.68" max="0.68" step="0.03" value="0" style="flex:1;">
+                  <button type="button" id="btn-signs-reset-angle" class="btn btn-sm btn-secondary" data-i18n="signs_btn_reset_angle">↺ 0°</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card glass shadow">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem; flex-wrap:wrap; margin-bottom:0.85rem;">
+            <h3 style="margin:0;">🗂️ <span data-i18n="signs_catalog_title">Vector Sign Catalog (.VSG) &amp; GitHub Sync</span></h3>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+              <button type="button" id="btn-signs-sync-gh" class="btn btn-primary btn-sm" data-i18n="signs_btn_sync_gh">🔄 Sync GitHub Catalog (42 Signs)</button>
+              <label class="btn btn-secondary btn-sm" style="cursor:pointer; margin:0;">
+                <span data-i18n="signs_btn_upload_vsg">⬆ Upload .vsg</span>
+                <input type="file" id="signs-file-upload" accept=".vsg,application/octet-stream" style="display:none;">
+              </label>
+            </div>
+          </div>
+
+          <div id="signs-sync-progress-wrap" style="display:none; margin-bottom:0.9rem; padding:0.7rem 0.85rem; border-radius:8px; background:rgba(0,229,255,0.08); border:1px solid rgba(0,229,255,0.3);">
+            <div style="height:8px; border-radius:999px; background:rgba(255,255,255,0.1); overflow:hidden;">
+              <div id="signs-sync-progress-fill" style="height:100%; width:0%; background:linear-gradient(90deg, #00c8ff, #2ee585); transition:width 0.2s;"></div>
+            </div>
+            <div id="signs-sync-progress-label" style="margin-top:0.35rem; font-size:0.8rem; font-family:monospace;">0 / 42 (.vsg)</div>
+          </div>
+
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:0.65rem; flex-wrap:wrap; margin-bottom:0.85rem;">
+            <div id="signs-cat-pills" style="display:flex; flex-wrap:wrap; gap:0.35rem;">
+              <button type="button" class="btn btn-sm btn-primary signs-cat-btn" data-cat="all" data-i18n="signs_cat_all">All</button>
+              <button type="button" class="btn btn-sm btn-secondary signs-cat-btn" data-cat="arcade_jp" data-i18n="opt_sign_cat_arcade_jp">Tokyo Game Centers</button>
+              <button type="button" class="btn btn-sm btn-secondary signs-cat-btn" data-cat="publishers" data-i18n="opt_sign_cat_publishers">Arcade &amp; Publishers</button>
+              <button type="button" class="btn btn-sm btn-secondary signs-cat-btn" data-cat="consoles" data-i18n="opt_sign_cat_consoles">Consoles</button>
+            </div>
+            <input type="search" id="signs-search-input" class="input" style="max-width:260px;" data-i18n-placeholder="signs_search_ph" placeholder="Filter Mikado, SEGA, Cave, Nintendo…">
+          </div>
+
+          <div id="signs-catalog-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(175px, 1fr)); gap:0.55rem; max-height:360px; overflow-y:auto; padding-right:4px;"></div>
         </div>
       </section>
 

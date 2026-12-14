@@ -5,6 +5,7 @@ pub mod fireworks_lut;
 pub mod flip_renderer;
 pub mod media_showcase;
 pub mod primitives;
+pub mod sign_vector;
 pub mod sparkline;
 pub mod sync_cards;
 pub mod tiny_font;

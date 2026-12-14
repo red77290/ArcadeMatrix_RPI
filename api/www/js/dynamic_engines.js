@@ -131,6 +131,7 @@ export function getEngineMeta(descOrMeta) {
     else if (id.includes('spotify')) icon = '🟢';
     else if (id.includes('cast') || id.includes('music') || cat.includes('audio')) icon = '🎵';
     else if (id.includes('marquee')) icon = '📜';
+    else if (id === 'sign') icon = '🪧';
     else if (id.includes('msg') || id.includes('message') || cat.includes('text')) icon = '💬';
     else if (id === 'retro_games') icon = '🕹️';
     else if (id === 'movie_showcase') icon = '🎬';
@@ -498,6 +499,20 @@ export function formatOptLabel(fieldId, val, raw) {
     const vtKey = `opt_video_type_${lower}`;
     if (dict[vtKey]) return dict[vtKey];
   }
+  if (fieldId === 'sign_id') {
+    if (lower === 'random') return dict.opt_sign_random || "🎲 Random (All Signs)";
+    if (lower === 'cat_arcade_jp') return dict.opt_sign_cat_arcade_jp || "🏮 Tokyo Game Centers";
+    if (lower === 'cat_publishers') return dict.opt_sign_cat_publishers || "🕹️ Arcade & Publishers";
+    if (lower === 'cat_consoles') return dict.opt_sign_cat_consoles || "🎮 Consoles";
+  }
+  if (fieldId === 'sign_mode_3d') {
+    const smKey = `opt_sign_mode_${lower}`;
+    if (dict[smKey]) return dict[smKey];
+  }
+  if (fieldId === 'sign_wheel_palette') {
+    const swKey = `opt_sign_wheel_${lower}`;
+    if (dict[swKey]) return dict[swKey];
+  }
   return raw || val;
 }
 
@@ -519,7 +534,7 @@ export function resolveScreenInfo(instance, engineDesc) {
   
   if (fields && fields.length > 0) {
     const keyFieldNames = [
-      'theme', 'clock_theme', 'style', 'mode', 'clock_mode',
+      'sign_id', 'theme', 'clock_theme', 'style', 'mode', 'clock_mode',
       'city', 'location', 'folder', 'playlist', 'coins', 'symbols', 'symbol',
       'text', 'message', 'format', 'date_format'
     ];
@@ -880,6 +895,21 @@ export function showAddScreenModal(selectedEngineId, descriptors, instancesList,
         }
         titleInput.value = optText ? `${name} (${optText})` : name;
       };
+    }
+
+    if (variantEl && variantEl.tagName === 'SELECT' && primaryField && primaryField.options_endpoint && !primaryField.options_endpoint.startsWith('/api/v1/') && variantEl.options.length === 0) {
+      fetchCachedEndpoint(primaryField.options_endpoint).then(data => {
+        const dynamicOpts = parseOptions(data);
+        if (!dynamicOpts.length) return;
+        variantEl.innerHTML = '';
+        dynamicOpts.forEach(o => {
+          const opt = document.createElement('option');
+          opt.value = o.value;
+          opt.textContent = formatOptLabel(primaryField.id, o.value, o.label);
+          if (String(o.value) === String(initialVariant)) opt.selected = true;
+          variantEl.appendChild(opt);
+        });
+      }).catch(() => {});
     }
 
     // Specialized GIF Playlist Loader and TATE / YOKO tab handling in Modal

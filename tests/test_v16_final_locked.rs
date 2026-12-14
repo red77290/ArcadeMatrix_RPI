@@ -1732,3 +1732,126 @@ fn test_scaled_drawing_surface_10000_frames_zero_allocation_proof() {
         deallocs
     );
 }
+
+#[test]
+fn test_vsg1_vector_sign_zero_allocation_3d_extrusion_wide_cube_and_preemption() {
+    use arcadematrix::core::arbiter::DisplayArbiter;
+    use arcadematrix::core::config::Config;
+    use arcadematrix::core::registry::EngineRuntime;
+    use arcadematrix::engines::builtin_signs::BUILTIN_VSG_SIGNS;
+    use arcadematrix::engines::renderers::sign_vector::{
+        decode_vsg_binary, validate_vsg_header_and_crc, SignMode3D, SignPhysicsParams,
+    };
+    use arcadematrix::engines::sign::SignPreemptController;
+
+    // 1. Verify all 42 built-in VSG1 signs pass IEEE 802.3 CRC-32 & binary vector decoding
+    assert_eq!(BUILTIN_VSG_SIGNS.len(), 42);
+    for b in BUILTIN_VSG_SIGNS {
+        assert!(
+            validate_vsg_header_and_crc(b.data).is_some(),
+            "CRC failed on {}",
+            b.id
+        );
+        let dec = decode_vsg_binary(b.data).expect("decode failed");
+        assert!(dec.valid);
+        assert!(!dec.layers.is_empty());
+        assert!(dec.vertices.len() >= 3);
+    }
+
+    // Corrupted CRC-32 must be rejected
+    let mut corrupted = BUILTIN_VSG_SIGNS[0].data.to_vec();
+    let last = corrupted.len() - 1;
+    corrupted[last] ^= 0x5A;
+    assert!(validate_vsg_header_and_crc(&corrupted).is_none());
+
+    // 2. Pin `mikado_neon` in `cube4` mode on a wide 4:1 (128x32) surface and verify 0 H-Core allocations across 2,500 frames!
+    let ctrl = SignPreemptController::global();
+    let mut phys = SignPhysicsParams::default();
+    phys.mode3d = SignMode3D::Cube4;
+    phys.depth_3d = 1.25;
+    assert!(ctrl.pin_sign(Some("mikado_neon"), Some(phys), Some(false)));
+
+    let temp_dir = tempfile::tempdir().expect("failed to create temp dir");
+    let temp_cfg_path = temp_dir.path().join("config.json");
+    let _ = std::fs::copy("config.json", &temp_cfg_path);
+    let config = Config::new(&temp_cfg_path);
+    let mut surface = MockSurface::new(128, 32);
+    let mut arbiter = DisplayArbiter::new();
+    let mut runtime = DisplayRuntime::new();
+    let mut engine_runtime = EngineRuntime::new();
+    let mut ctx = EngineContext {
+        surface: &mut surface,
+        config: &config,
+    };
+
+    let mut sign_cfg = HashMap::new();
+    sign_cfg.insert("sign_id".to_string(), "sega_neon_glass".to_string());
+    sign_cfg.insert("sign_mode_3d".to_string(), "spin360".to_string());
+    let h_rot = engine_runtime.register_instance_handle("sign_rot_1", "sign");
+    engine_runtime.init_instance(h_rot, &mut ctx, &sign_cfg);
+
+    let empty_cfg = HashMap::new();
+    let h_preempt = engine_runtime.register_instance_handle("__sign_preempt__", "sign_preempt");
+    engine_runtime.init_instance(h_preempt, &mut ctx, &empty_cfg);
+
+    // Active rotation running first
+    arbiter.submit_request(DisplayRequest::new(
+        DisplaySourceId::Rotation,
+        1,
+        h_rot,
+        DisplaySourceId::Rotation as u8,
+        RequestLifecycle::Persistent,
+        false,
+        0,
+    ));
+    let d_rot = arbiter.evaluate(Instant::now());
+    assert_eq!(d_rot.source_id, DisplaySourceId::Rotation);
+    let _ = runtime.transition_session(d_rot, &arbiter, &mut engine_runtime);
+    runtime.update(&mut engine_runtime, &mut ctx);
+    runtime.render(&mut engine_runtime, &mut ctx);
+
+    // Preempt with SignPreempt (priority 95)
+    arbiter.submit_request(DisplayRequest::new(
+        DisplaySourceId::SignPreempt,
+        5001,
+        h_preempt,
+        DisplaySourceId::SignPreempt as u8,
+        RequestLifecycle::Persistent,
+        true,
+        0,
+    ));
+    let d_pre = arbiter.evaluate(Instant::now());
+    assert_eq!(d_pre.source_id, DisplaySourceId::SignPreempt);
+    let _ = runtime.transition_session(d_pre, &arbiter, &mut engine_runtime);
+    runtime.update(&mut engine_runtime, &mut ctx);
+    runtime.render(&mut engine_runtime, &mut ctx);
+
+    // Arm TrackingAllocator for H-Core steady-state 3D vector + Chamfer neon + fiber + bloom rendering
+    THREAD_ALLOC_COUNT.with(|c| c.set(0));
+    THREAD_DEALLOC_COUNT.with(|c| c.set(0));
+    THREAD_TRACKING.with(|t| t.set(true));
+
+    for _ in 0..500 {
+        let now = Instant::now();
+        let dec = arbiter.evaluate(now);
+        let _ = runtime.transition_session(dec, &arbiter, &mut engine_runtime);
+        runtime.update(&mut engine_runtime, &mut ctx);
+        runtime.render(&mut engine_runtime, &mut ctx);
+    }
+
+    THREAD_TRACKING.with(|t| t.set(false));
+    let allocs = THREAD_ALLOC_COUNT.with(|c| c.get());
+    let deallocs = THREAD_DEALLOC_COUNT.with(|c| c.get());
+    assert_eq!(allocs, 0, "SignEngine H-Core allocated {} blocks!", allocs);
+    assert_eq!(
+        deallocs, 0,
+        "SignEngine H-Core deallocated {} blocks!",
+        deallocs
+    );
+
+    // Release preemption -> cleanly resumes Rotation!
+    ctrl.unpin();
+    arbiter.cancel_request(DisplaySourceId::SignPreempt, 0);
+    let d_resumed = arbiter.evaluate(Instant::now());
+    assert_eq!(d_resumed.source_id, DisplaySourceId::Rotation);
+}

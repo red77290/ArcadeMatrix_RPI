@@ -400,6 +400,7 @@ pub enum DisplaySourceId {
     Mqtt = 40,
     InGameShowcase = 45,
     SyncCelebration = 55,
+    SignPreempt = 95,
 }
 
 /// Request lifecycle duration contract

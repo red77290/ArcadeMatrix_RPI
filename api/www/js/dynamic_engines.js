@@ -329,6 +329,30 @@ export function isNumberField(f) {
          t === 'Duration' || t === 'DURATION' || t === 'duration';
 }
 
+export function isFloatField(f) {
+  const t = f.field_type !== undefined ? f.field_type : f.type;
+  return t === 2 || t === '2' || t === 'Float' || t === 'FLOAT' || t === 'float';
+}
+
+function formatBoundedSliderValue(fieldId, numVal, stepStr) {
+  const n = Number.isFinite(numVal) ? numVal : 0;
+  if (fieldId === 'sign_gas_flicker' || fieldId === 'sign_led_bloom') {
+    return `${Math.round(n * 100)}%`;
+  }
+  if (
+    fieldId === 'sign_fiber_speed' ||
+    fieldId === 'sign_neon_glow' ||
+    fieldId === 'sign_3d_speed' ||
+    fieldId === 'sign_3d_depth' ||
+    fieldId === 'sign_core_intensity'
+  ) {
+    return `${n.toFixed(2)}×`;
+  }
+  const stepParts = String(stepStr || '').split('.');
+  const decimals = stepParts.length === 2 ? Math.min(3, stepParts[1].length) : 2;
+  return n.toFixed(decimals);
+}
+
 export function isColorField(f) {
   const t = f.field_type !== undefined ? f.field_type : f.type;
   return t === 5 || t === '5' || t === 'Color' || t === 'COLOR' || t === 'color' || 
@@ -2482,6 +2506,61 @@ export async function renderDynamicDisplay(targetActiveInstanceId = null) {
              }
              input.value = col || '#ffffff';
           } 
+          // 4b. Bounded Float Slider (e.g. Sign 3D & light physics, gain, calibration)
+          else if (
+             isFloatField(field) &&
+             field.min_val !== undefined && field.min_val !== null && field.min_val !== '' &&
+             field.max_val !== undefined && field.max_val !== null && field.max_val !== '' &&
+             Number.isFinite(parseFloat(field.min_val)) &&
+             Number.isFinite(parseFloat(field.max_val)) &&
+             parseFloat(field.max_val) > parseFloat(field.min_val)
+          ) {
+             const minN = parseFloat(field.min_val);
+             const maxN = parseFloat(field.max_val);
+             const stepStr = (field.step !== undefined && field.step !== null && field.step !== '') ? String(field.step) : '0.05';
+             let numVal = parseFloat(currentVal);
+             if (!Number.isFinite(numVal)) numVal = parseFloat(field.default_value);
+             if (!Number.isFinite(numVal)) numVal = minN;
+             numVal = Math.min(maxN, Math.max(minN, numVal));
+
+             const wrap = document.createElement('div');
+             wrap.style = 'display: flex; flex-direction: column; gap: 0.25rem; width: 100%;';
+
+             const row = document.createElement('div');
+             row.style = 'display: flex; align-items: center; gap: 0.65rem;';
+
+             const rangeEl = document.createElement('input');
+             rangeEl.type = 'range';
+             rangeEl.id = `cfg-dyn-${instance.instance_id}-${field.id}`;
+             rangeEl.min = String(minN);
+             rangeEl.max = String(maxN);
+             rangeEl.step = stepStr;
+             rangeEl.value = String(numVal);
+             rangeEl.style = 'flex: 1; accent-color: var(--accent-primary); cursor: pointer; margin: 0;';
+
+             const badge = document.createElement('span');
+             badge.style = 'font-family: monospace; font-size: 0.85rem; font-weight: 700; color: var(--accent-primary); min-width: 56px; text-align: right; background: rgba(99,102,241,0.12); border: 1px solid rgba(99,102,241,0.28); border-radius: 6px; padding: 0.2rem 0.45rem;';
+             badge.innerText = formatBoundedSliderValue(field.id, numVal, stepStr);
+
+             rangeEl.addEventListener('input', () => {
+               badge.innerText = formatBoundedSliderValue(field.id, parseFloat(rangeEl.value), stepStr);
+             });
+
+             const bounds = document.createElement('div');
+             bounds.style = 'display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--text-muted); padding-right: 66px;';
+             const minLbl = document.createElement('span');
+             minLbl.innerText = formatBoundedSliderValue(field.id, minN, stepStr);
+             const maxLbl = document.createElement('span');
+             maxLbl.innerText = formatBoundedSliderValue(field.id, maxN, stepStr);
+             bounds.appendChild(minLbl);
+             bounds.appendChild(maxLbl);
+
+             row.appendChild(rangeEl);
+             row.appendChild(badge);
+             wrap.appendChild(row);
+             wrap.appendChild(bounds);
+             input = wrap;
+          }
           // 5. Default Inputs (Text/Number with Quick-Presets)
           else { 
              input = document.createElement('input');

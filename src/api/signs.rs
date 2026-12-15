@@ -98,14 +98,25 @@ fn parse_physics_from_json(body: &Value, p: &mut SignPhysicsParams) {
     }
 }
 
-fn disk_sign_matches_size(clean_slug: &str, expected_bytes: usize) -> bool {
-    if clean_slug.is_empty() || expected_bytes < 28 {
+fn disk_sign_matches_crc_and_size(
+    clean_slug: &str,
+    expected_crc: u32,
+    expected_bytes: usize,
+) -> bool {
+    if clean_slug.is_empty() || expected_bytes < 28 || expected_bytes > VSG_MAX_FILE_BYTES {
         return false;
     }
     let path = signs_directory().join(format!("{}.vsg", clean_slug));
-    std::fs::metadata(path)
-        .map(|m| m.is_file() && m.len() as usize == expected_bytes)
-        .unwrap_or(false)
+    let Ok(bytes) = std::fs::read(&path) else {
+        return false;
+    };
+    if bytes.len() != expected_bytes {
+        return false;
+    }
+    match crate::engines::renderers::sign_vector::validate_vsg_header_and_crc(&bytes) {
+        Some(actual_crc) => expected_crc == 0 || actual_crc == expected_crc,
+        None => false,
+    }
 }
 
 fn run_github_catalog_sync_worker() {
@@ -135,22 +146,22 @@ fn run_github_catalog_sync_worker() {
         }
     };
 
-    let mut rows: Vec<(String, String, usize)> = Vec::with_capacity(48);
+    let mut rows: Vec<(String, u32, usize)> = Vec::with_capacity(48);
     for (idx, raw_line) in tsv_text.lines().enumerate() {
         let line = raw_line.trim();
         if line.is_empty() {
             continue;
         }
-        if idx == 0 && line.starts_with("id\t") {
+        if idx == 0 && (line.starts_with("id\t") || line.starts_with("slug\t")) {
             continue;
         }
         let cols: Vec<&str> = line.split('\t').collect();
-        if cols.len() >= 4 {
+        if cols.len() >= 3 {
             let slug = sanitize_sign_slug(cols[0]);
-            let vsg_path = cols[2].trim().trim_start_matches('/').to_string();
-            let bytes = cols[3].trim().parse::<usize>().unwrap_or(0);
-            if !slug.is_empty() && !vsg_path.is_empty() {
-                rows.push((slug, vsg_path, bytes));
+            let expected_crc = u32::from_str_radix(cols[1].trim(), 16).unwrap_or(0);
+            let bytes = cols[2].trim().parse::<usize>().unwrap_or(0);
+            if !slug.is_empty() && bytes >= 28 {
+                rows.push((slug, expected_crc, bytes));
             }
         }
     }
@@ -165,17 +176,19 @@ fn run_github_catalog_sync_worker() {
     tele.completed.store(0, Ordering::Release);
 
     let mut ok_count = 0u16;
-    for (slug, vsg_path, expected_bytes) in rows {
+    for (slug, expected_crc, expected_bytes) in rows {
         tele.set_meta(&slug, "");
-        if expected_bytes >= 28 && disk_sign_matches_size(&slug, expected_bytes) {
+        if expected_bytes >= 28
+            && disk_sign_matches_crc_and_size(&slug, expected_crc, expected_bytes)
+        {
             ok_count += 1;
             tele.completed.store(ok_count, Ordering::Release);
             continue;
         }
 
         let url = format!(
-            "https://raw.githubusercontent.com/red77290/arcadematrix_sign_studio/main/{}",
-            vsg_path
+            "https://raw.githubusercontent.com/red77290/arcadematrix_sign_studio/main/_catalog/{}.vsg",
+            slug
         );
         let bytes = match client.get(&url).send() {
             Ok(resp) if resp.status().is_success() => match resp.bytes() {

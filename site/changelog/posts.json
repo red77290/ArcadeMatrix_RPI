@@ -1,7 +1,54 @@
 {
   "project": "rpi",
-  "latest_version": "v4.4.5",
+  "latest_version": "v4.5.0",
   "posts": [
+    {
+      "version": "v4.5.0",
+      "date": "2026-12-15",
+      "channel": "stable",
+      "tags": ["NEW", "UI"],
+      "media": "changelog/media/rpi-v16-locked.svg",
+      "release_url": "https://github.com/red77290/ArcadeMatrix_RPI/releases/tag/v4.5.0",
+      "title": {
+        "en": "Vintage Arcade Sign Engine (42 Real-Time Vector Neon & Fiber-Optic Signs + Live 3D Studio)",
+        "fr": "Moteur d'Enseignes Arcade Vintage (42 Enseignes Néon & Fibre Optique Vectorielles + Studio 3D Live)",
+        "es": "Motor de Letreros Arcade Vintage (42 Letreros Neón y Fibra Óptica Vectoriales + Estudio 3D en Vivo)"
+      },
+      "summary": {
+        "en": "Introduces the real-time VSG1 vector arcade sign engine with 42 built-in iconic signs (Sega, Mikado, Nintendo, Capcom, SNK Neo-Geo, Taito, Cave, PlayStation, Xbox…), monolithic 3D extrusion & 4-face Akihabara cube rotation, dichroic fiber optics, argon/neon gas halo & ballast ignition, a dedicated live preemption Signs Studio tab, multi-instance rotation support with range sliders, custom .vsg upload, and 1-click GitHub catalog sync.",
+        "fr": "Introduit le moteur d'enseignes vectorielles temps réel VSG1 avec 42 enseignes cultes intégrées (Sega, Mikado, Nintendo, Capcom, SNK Neo-Geo, Taito, Cave, PlayStation, Xbox…), extrusion 3D monobloc & cube Akihabara 4 faces, fibre optique dichroïque, halo néon & amorçage ballast, un onglet Studio Enseignes dédié en préemption live, le support multi-instances en rotation avec curseurs, l'upload de .vsg perso et la synchro GitHub en 1 clic.",
+        "es": "Introduce el motor vectorial de letreros arcade VSG1 en tiempo real con 42 letreros icónicos integrados (Sega, Mikado, Nintendo, Capcom, SNK Neo-Geo, Taito, Cave, PlayStation, Xbox…), extrusión 3D monolítica y cubo Akihabara de 4 caras, fibra óptica dicroica, halo de neón y cebado de balasto, una pestaña Estudio Letreros dedicada en preempción en vivo, rotación multi-instancia con deslizadores, subida .vsg y sincronización GitHub en 1 clic."
+      },
+      "before_after": {
+        "before": {
+          "en": "Illuminated arcade brand signs could only be approximated with fixed-resolution compressed GIFs that blurred when scaled across 64×32, 128×32, 256×64, or multi-row panels.",
+          "fr": "Les enseignes lumineuses d'arcade ne pouvaient être approchées qu'avec des GIFs compressés à résolution fixe, flous dès qu'on changeait de taille de matrice (64×32, 128×32, 256×64 ou multi-lignes).",
+          "es": "Los letreros luminosos arcade solo podían aproximarse con GIFs comprimidos de resolución fija que perdían nitidez al escalar entre 64×32, 128×32, 256×64 o paneles multifila."
+        },
+        "after": {
+          "en": "Every sign is rasterized live from compact VSG1 vector geometry in pure RGB565 at any resolution, with real-time 3D solid extrusion, fiber-optic color wheels, gas neon glow, and instant WebUI sliders.",
+          "fr": "Chaque enseigne est rastérisée en temps réel depuis sa géométrie vectorielle VSG1 en pur RGB565 à n'importe quelle résolution, avec extrusion 3D solide, roues de fibre optique, halo néon et réglages WebUI instantanés.",
+          "es": "Cada letrero se rasteriza en tiempo real desde su geometría vectorial VSG1 en RGB565 puro a cualquier resolución, con extrusión 3D sólida, ruedas de fibra óptica, halo de neón y controles WebUI en vivo."
+        }
+      },
+      "highlights": {
+        "en": [
+          "NEW — Dual-Mode VSG1 Vector Sign Engine (`sign.rs` + `vsg_sign.rs`): 42 built-in arcade, publisher, and console signs rendered live in RGB565 at any resolution (including multi-row RPi panels) with 5 toggleable optical physics layers.",
+          "NEW — Dedicated Live Preemption Signs Studio & Rotation Multi-Instance Support (`api/signs.rs` + WebUI): Pin any sign or category carousel immediately at max priority, tune 3D mode (2D / Spin360 / Gimbal / Cube4) and physics live, upload custom `.vsg` files from ArcadeMatrix Sign Studio, or sync from GitHub.",
+          "UI — Bounded Float Range Sliders (`app.js`): Rotation engine float fields now render as live range sliders with explicit min/max bounds and numeric readouts."
+        ],
+        "fr": [
+          "NEW — Moteur Vectoriel VSG1 Double-Mode (`sign.rs` + `vsg_sign.rs`) : 42 enseignes d'arcade, éditeurs et consoles intégrées, dessinées en temps réel en pur RGB565 à toute résolution (y compris matrices multi-lignes RPi) avec 5 couches physiques lumineuses activables.",
+          "NEW — Studio Enseignes en Préemption Live & Rotation Multi-Instances (`api/signs.rs` + WebUI) : Épingle n'importe quelle enseigne ou carrousel en priorité max, règle la 3D (2D / Spin360 / Gimbal / Cube4) et la physique en direct, importe tes `.vsg` depuis ArcadeMatrix Sign Studio ou synchronise depuis GitHub.",
+          "UI — Curseurs Min/Max sur les Réglages Flottants (`app.js`) : Les paramètres numériques bornés des moteurs en rotation s'affichent désormais sous forme de sliders interactifs avec affichage temps réel de la valeur."
+        ],
+        "es": [
+          "NEW — Motor Vectorial VSG1 Doble Modo (`sign.rs` + `vsg_sign.rs`): 42 letreros arcade, editores y consolas integrados, renderizados en vivo en RGB565 puro a cualquier resolución (incluidos paneles multifila RPi) con 5 capas de física óptica.",
+          "NEW — Estudio Letreros en Preempción en Vivo y Rotación Multi-Instancia (`api/signs.rs` + WebUI): Fija cualquier letrero o carrusel con prioridad máxima, ajusta modo 3D (2D / Spin360 / Gimbal / Cube4) y física en vivo, sube `.vsg` propios o sincroniza desde GitHub.",
+          "UI — Deslizadores Min/Max en Configuración (`app.js`): Los campos decimales acotados en rotación ahora se muestran como sliders interactivos con lectura numérica en vivo."
+        ]
+      }
+    },
     {
       "version": "v4.4.5",
       "date": "2026-12-13",

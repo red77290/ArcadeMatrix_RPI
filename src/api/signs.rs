@@ -187,7 +187,7 @@ fn run_github_catalog_sync_worker() {
         }
 
         let url = format!(
-            "https://raw.githubusercontent.com/red77290/arcadematrix_sign_studio/main/_catalog/{}.vsg",
+            "https://raw.githubusercontent.com/red77290/arcadematrix_sign_studio/main/_catalog/signs/{}.vsg",
             slug
         );
         let bytes = match client.get(&url).send() {

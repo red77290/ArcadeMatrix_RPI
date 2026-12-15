@@ -1,7 +1,54 @@
 {
   "project": "rpi",
-  "latest_version": "v4.5.0",
+  "latest_version": "v4.5.1",
   "posts": [
+    {
+      "version": "v4.5.1",
+      "date": "2026-12-15",
+      "channel": "stable",
+      "tags": ["NEW", "UI", "DOCS"],
+      "media": "changelog/media/rpi-v16-locked.svg",
+      "release_url": "https://github.com/red77290/ArcadeMatrix_RPI/releases/tag/v4.5.1",
+      "title": {
+        "en": "Interactive 4-Face Cube Selector (Cube 4 Dock + 🧊 Toggles) & Complete Vintage Signs OpenAPI Spec",
+        "fr": "Sélecteur Interactif Cube 4 Faces (Dock Cube 4 + Boutons 🧊) & Spécification OpenAPI Enseignes Complète",
+        "es": "Selector Interactivo Cubo 4 Caras (Dock Cubo 4 + Botones 🧊) y Especificación OpenAPI de Rótulos Completa"
+      },
+      "summary": {
+        "en": "Adds a visual 4-Face Cube selector (per-card 🧊 toggle buttons, F1–F4 Cube Dock with random auto-duplication when 1–3 signs are picked and zero-RAM-duplication face_map[4], 1-click ▶ Cube 4 launch, EN/FR/ES i18n) plus full OpenAPI 3.0.3 documentation for all /api/signs* endpoints in 100% parity with ArcadeMatrix ESP32 v4.5.0.",
+        "fr": "Ajoute un sélecteur visuel Cube 4 Faces (boutons 🧊 sur chaque carte, dock F1–F4 avec duplication aléatoire automatique si 1 à 3 enseignes sont choisies et face_map[4] zéro-duplication RAM, bouton ▶ Cube 4 en 1 clic, i18n EN/FR/ES) ainsi que la documentation OpenAPI 3.0.3 complète de toutes les routes /api/signs*, en parité 100 % avec ArcadeMatrix ESP32 v4.5.0.",
+        "es": "Añade un selector visual de Cubo 4 Caras (botones 🧊 en cada tarjeta, dock F1–F4 con duplicación aleatoria automática al elegir 1–3 rótulos y face_map[4] sin duplicar RAM, botón ▶ Cubo 4 en 1 clic, i18n EN/FR/ES) más la documentación OpenAPI 3.0.3 completa de /api/signs* en paridad total con ArcadeMatrix ESP32 v4.5.0."
+      },
+      "before_after": {
+        "before": {
+          "en": "Cube 4 mode automatically paired the active sign with 3 fixed category neighbors with no way to choose specific signs for the 4 cube faces.",
+          "fr": "Le mode Cube 4 associait automatiquement l'enseigne active à 3 voisines fixes de la même catégorie sans possibilité de choisir les 4 faces du cube.",
+          "es": "El modo Cubo 4 emparejaba automáticamente el rótulo activo con 3 vecinos fijos de la misma categoría sin poder elegir las 4 caras del cubo."
+        },
+        "after": {
+          "en": "Click 🧊 on 1 to 4 signs in the catalog to compose your custom 3D Cube 4 live in the F1–F4 dock (empty faces auto-duplicate randomly without extra RAM, and 0 faces keeps salted Auto mode).",
+          "fr": "Cliquez sur 🧊 sur 1 à 4 enseignes du catalogue pour composer votre Cube 4 en direct dans le dock F1–F4 (les faces vides se dupliquent au hasard sans RAM supplémentaire, et 0 face conserve le mode Auto varié).",
+          "es": "Pulsa 🧊 en 1 a 4 rótulos del catálogo para componer tu Cubo 4 en vivo en el dock F1–F4 (las caras vacías se duplican al azar sin RAM extra y 0 caras mantiene el modo Auto variado)."
+        }
+      },
+      "highlights": {
+        "en": [
+          "NEW — Visual 4-Face Cube Selector (`api/www/js/app.js` + `i18n.js`): Per-card `🧊` (`🧊1`..`🧊4`) toggles, responsive `F1`–`F4` Cube Dock (`🎲 Auto-dup`, `×` remove, `▶ Cube 4`, `↺ Auto`), and full EN/FR/ES parity.",
+          "NEW — Zero-RAM-Duplication `face_map[4]` (`src/engines/sign.rs` + `src/api/signs.rs`): Decodes only the 1–4 unique selected signs, fills missing cube faces randomly via `face_map[4]`, exposes `cubeFaces` on `/api/signs/state`, `/api/signs/preempt`, and `/api/signs/live`, and adds unit test coverage.",
+          "DOCS — Complete OpenAPI 3.0.3 Spec (`docs/openapi.yaml`): Documents all 8 `/api/signs*` endpoints and schemas (`SignCatalogEntry`, `SignLiveState`, `SignPhysicsRequest`, `SignLayers`)."
+        ],
+        "fr": [
+          "NEW — Sélecteur Visuel Cube 4 Faces (`api/www/js/app.js` + `i18n.js`) : Boutons `🧊` (`🧊1`..`🧊4`) par carte, dock `F1`–`F4` responsive (`🎲 Auto-dupl.`, suppression `×`, `▶ Cube 4`, `↺ Auto`) et parité EN/FR/ES complète.",
+          "NEW — Mapping Zéro-Duplication RAM `face_map[4]` (`src/engines/sign.rs` + `src/api/signs.rs`) : Ne décode que les 1 à 4 enseignes uniques sélectionnées, remplit les faces manquantes au hasard via `face_map[4]`, expose `cubeFaces` sur `/api/signs/state`, `/api/signs/preempt` et `/api/signs/live`, avec test unitaire dédié.",
+          "DOCS — Spécification OpenAPI 3.0.3 Complète (`docs/openapi.yaml`) : Documente les 8 routes `/api/signs*` et leurs schémas (`SignCatalogEntry`, `SignLiveState`, `SignPhysicsRequest`, `SignLayers`)."
+        ],
+        "es": [
+          "NEW — Selector Visual Cubo 4 Caras (`api/www/js/app.js` + `i18n.js`): Botones `🧊` (`🧊1`..`🧊4`) por tarjeta, dock `F1`–`F4` adaptable (`🎲 Auto-dupl.`, quitar `×`, `▶ Cubo 4`, `↺ Auto`) y paridad EN/FR/ES completa.",
+          "NEW — Mapeo `face_map[4]` sin Duplicar RAM (`src/engines/sign.rs` + `src/api/signs.rs`): Decodifica solo 1–4 rótulos únicos, rellena las caras vacías al azar mediante `face_map[4]`, expone `cubeFaces` en `/api/signs/state`, `/api/signs/preempt` y `/api/signs/live`, con test unitario.",
+          "DOCS — Especificación OpenAPI 3.0.3 Completa (`docs/openapi.yaml`): Documenta las 8 rutas `/api/signs*` y sus esquemas (`SignCatalogEntry`, `SignLiveState`, `SignPhysicsRequest`, `SignLayers`)."
+        ]
+      }
+    },
     {
       "version": "v4.5.0",
       "date": "2026-12-15",

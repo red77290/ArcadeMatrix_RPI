@@ -1068,6 +1068,13 @@ export const translations = {
     signs_toast_resumed: "Preemption released — normal engine rotation resumed",
     signs_toast_uploaded: "Binary .vsg sign saved to signs/ directory",
     signs_toast_synced: "GitHub Sign Catalog synced to signs/ directory",
+    signs_cube_dock_title: "4-Face Cube",
+    signs_cube_auto_dup: "Auto-dup",
+    signs_cube_clear: "↺ Auto",
+    signs_cube_launch: "▶ Cube 4",
+    signs_cube_max4: "Cube 4: max 4 signs",
+    signs_cube_hint_auto: "Click 🧊 on 1–4 signs (empty = Auto)",
+    signs_cube_hint_dup: "Empty faces randomly duplicate selected signs",
   },
   fr: {
     gifs_queued: "{n} fichier(s) en file pour {k} playlist(s) : {list}. Cliquez sur Envoyer.",
@@ -2138,6 +2145,13 @@ export const translations = {
     signs_toast_resumed: "Préemption libérée — reprise de la rotation normale",
     signs_toast_uploaded: "Enseigne binaire .vsg enregistrée dans signs/",
     signs_toast_synced: "Catalogue GitHub synchronisé dans signs/",
+    signs_cube_dock_title: "Cube 4 Faces",
+    signs_cube_auto_dup: "Auto-dupl.",
+    signs_cube_clear: "↺ Auto",
+    signs_cube_launch: "▶ Cube 4",
+    signs_cube_max4: "Cube 4 : 4 enseignes max",
+    signs_cube_hint_auto: "Cliquez 🧊 sur 1 à 4 enseignes (vide = Auto)",
+    signs_cube_hint_dup: "Les faces vides dupliquent au hasard votre sélection",
   },
   es: {
     gifs_queued: "{n} archivo(s) en cola para {k} playlist(s): {list}. Pulsa Subir para enviar.",
@@ -3208,6 +3222,13 @@ export const translations = {
     signs_toast_resumed: "Preempción liberada — rotación normal reanudada",
     signs_toast_uploaded: "Rótulo binario .vsg guardado en signs/",
     signs_toast_synced: "Catálogo GitHub sincronizado en signs/",
+    signs_cube_dock_title: "Cubo 4 Caras",
+    signs_cube_auto_dup: "Auto-dupl.",
+    signs_cube_clear: "↺ Auto",
+    signs_cube_launch: "▶ Cubo 4",
+    signs_cube_max4: "Cubo 4: máx. 4 rótulos",
+    signs_cube_hint_auto: "Pulsa 🧊 en 1 a 4 rótulos (vacío = Auto)",
+    signs_cube_hint_dup: "Las caras vacías duplican al azar tu selección",
   }
 };
 

@@ -1769,7 +1769,7 @@ fn test_vsg1_vector_sign_zero_allocation_3d_extrusion_wide_cube_and_preemption()
     let mut phys = SignPhysicsParams::default();
     phys.mode3d = SignMode3D::Cube4;
     phys.depth_3d = 1.25;
-    assert!(ctrl.pin_sign(Some("mikado_neon"), Some(phys), Some(false)));
+    assert!(ctrl.pin_sign(Some("mikado_neon"), Some(phys), Some(false), None));
 
     let temp_dir = tempfile::tempdir().expect("failed to create temp dir");
     let temp_cfg_path = temp_dir.path().join("config.json");
@@ -1854,4 +1854,35 @@ fn test_vsg1_vector_sign_zero_allocation_3d_extrusion_wide_cube_and_preemption()
     arbiter.cancel_request(DisplaySourceId::SignPreempt, 0);
     let d_resumed = arbiter.evaluate(Instant::now());
     assert_eq!(d_resumed.source_id, DisplaySourceId::Rotation);
+}
+
+#[test]
+fn test_sign_cube4_custom_face_map_zero_duplication() {
+    use arcadematrix::engines::builtin_signs::BUILTIN_VSG_SIGNS;
+    use arcadematrix::engines::sign::load_decoded_scene_with_cube;
+
+    assert!(BUILTIN_VSG_SIGNS.len() >= 4);
+    let all_four: Vec<String> = BUILTIN_VSG_SIGNS
+        .iter()
+        .take(4)
+        .map(|b| b.id.to_string())
+        .collect();
+
+    for n in 1..=4usize {
+        let sc = load_decoded_scene_with_cube("random", 17 + n as u32, Some(&all_four[..n]))
+            .expect("custom cube4 scene must decode");
+        assert!(sc.primary.valid);
+        assert_eq!(sc.neighbors.len(), n - 1);
+        for f in 0..4usize {
+            if f < n {
+                assert_eq!(sc.face_map[f], f);
+            } else {
+                assert!(sc.face_map[f] < n);
+            }
+        }
+        let faces = sc.cube_faces();
+        for face in faces {
+            assert!(face.valid);
+        }
+    }
 }

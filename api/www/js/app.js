@@ -1614,6 +1614,7 @@ const _signsUiState = {
   resolvedId: 'mikado_neon',
   mode3d: 'auto',
   wheelPalette: 'auto',
+  cubeFaces: [],
   fiberSpeed: 1.1,
   neonGlow: 1.05,
   speed3d: 1.0,
@@ -1630,6 +1631,7 @@ function _collectSignsLivePayload(extra) {
   return Object.assign({
     mode3d: _signsUiState.mode3d,
     wheelPalette: _signsUiState.wheelPalette,
+    cubeFaces: _signsUiState.cubeFaces.slice(0, 4),
     fiberSpeed: _signsUiState.fiberSpeed,
     neonGlow: _signsUiState.neonGlow,
     speed3d: _signsUiState.speed3d,
@@ -1652,7 +1654,82 @@ function _scheduleSignsLivePush(extra) {
     } catch (err) {
       console.warn('[Signs] Live update failed:', err);
     }
-  }, extra && extra.ignite ? 0 : 70);
+  }, extra && (extra.ignite || extra._now) ? 0 : 70);
+}
+
+function _signEsc(s) {
+  return String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+function _renderSignsCubeDock() {
+  const dock = document.getElementById('signs-cube-dock');
+  if (!dock) return;
+  const S = _signsUiState;
+  const n = S.cubeFaces.length;
+  if (S.mode3d !== 'cube4' && n === 0) {
+    dock.style.display = 'none';
+    return;
+  }
+  dock.style.display = 'block';
+  const lblOf = id => {
+    const f = S.catalog.find(x => x.value === id);
+    return (f && f.label) || id;
+  };
+  const hint = n === 0
+    ? t('signs_cube_hint_auto', 'Click 🧊 on 1–4 signs (empty = Auto)')
+    : (n < 4 ? t('signs_cube_hint_dup', 'Empty faces randomly duplicate selected signs') : '');
+  const slots = [0, 1, 2, 3].map(i => {
+    const slug = S.cubeFaces[i];
+    if (slug) {
+      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:.3rem;padding:.38rem .5rem;border-radius:7px;background:rgba(0,229,255,.15);border:1px solid rgba(0,229,255,.55);min-width:0"><span style="font-size:.66rem;font-family:monospace;color:#00e5ff;flex-shrink:0">F${i + 1}</span><span style="font-size:.76rem;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1" title="${_signEsc(lblOf(slug))}">${_signEsc(lblOf(slug))}</span><button type="button" class="sign-cube-rm" data-rm="${_signEsc(slug)}" style="background:rgba(255,255,255,.12);border:0;color:#fff;border-radius:4px;width:20px;height:20px;line-height:18px;cursor:pointer;flex-shrink:0;padding:0;font-size:.8rem">×</button></div>`;
+    }
+    const isDup = n > 0;
+    return `<div style="display:flex;align-items:center;gap:.35rem;padding:.38rem .5rem;border-radius:7px;border:1px dashed ${isDup ? 'rgba(168,85,247,.55);background:rgba(168,85,247,.08);color:#d8b4fe' : 'rgba(255,255,255,.18);background:rgba(255,255,255,.03);color:var(--text-muted)'};font-size:.73rem"><span style="font-size:.66rem;font-family:monospace;opacity:.8">F${i + 1}</span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${isDup ? '🎲 ' + _signEsc(t('signs_cube_auto_dup', 'Auto-dup')) : 'Auto'}</span></div>`;
+  }).join('');
+  dock.innerHTML = `<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem"><div style="display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;min-width:0"><strong style="font-size:.82rem">🧊 ${_signEsc(t('signs_cube_dock_title', '4-Face Cube'))}</strong><span style="font-size:.7rem;padding:1px 6px;border-radius:999px;background:rgba(0,229,255,.2);color:#00e5ff;font-family:monospace">${n}/4</span>${hint ? `<span style="font-size:.73rem;color:var(--text-muted)">${_signEsc(hint)}</span>` : ''}</div><div style="display:flex;align-items:center;gap:.35rem">${S.mode3d !== 'cube4' || !S.pinned ? `<button type="button" id="btn-signs-cube-launch" class="btn btn-primary btn-sm">${_signEsc(t('signs_cube_launch', '▶ Cube 4'))}</button>` : ''}${n > 0 ? `<button type="button" id="btn-signs-cube-clear" class="btn btn-secondary btn-sm">${_signEsc(t('signs_cube_clear', '↺ Auto'))}</button>` : ''}</div></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:.45rem;margin-top:.55rem">${slots}</div>`;
+  dock.querySelectorAll('.sign-cube-rm').forEach(b => b.addEventListener('click', () => _toggleSignCubeFace(b.getAttribute('data-rm'))));
+  const clr = document.getElementById('btn-signs-cube-clear');
+  if (clr) clr.addEventListener('click', () => {
+    S.cubeFaces = [];
+    _renderSignsCubeDock();
+    _renderSignsCatalogGrid();
+    if (S.pinned) _scheduleSignsLivePush({ _now: true });
+  });
+  const go = document.getElementById('btn-signs-cube-launch');
+  if (go) go.addEventListener('click', async () => {
+    S.mode3d = 'cube4';
+    S.carousel = false;
+    try {
+      await API.post('/api/signs/preempt', _collectSignsLivePayload({
+        id: S.cubeFaces[0] || S.selectedId || 'random',
+        carousel: false
+      }));
+      S.pinned = true;
+      _syncSignsDomFromState();
+      _renderSignsCatalogGrid();
+      window.showToast(t('signs_toast_pinned', 'Sign pinned in Max-Priority Preemption on DMD'), 'success');
+    } catch (err) {
+      window.showToast(err.message || 'Cube 4 failed', 'error');
+    }
+  });
+}
+
+function _toggleSignCubeFace(slug) {
+  if (!slug) return;
+  const S = _signsUiState;
+  const idx = S.cubeFaces.indexOf(slug);
+  if (idx >= 0) {
+    S.cubeFaces.splice(idx, 1);
+  } else {
+    if (S.cubeFaces.length >= 4) {
+      window.showToast(t('signs_cube_max4', 'Cube 4: max 4 signs'), 'warning');
+      return;
+    }
+    S.cubeFaces.push(slug);
+  }
+  _renderSignsCubeDock();
+  _renderSignsCatalogGrid();
+  if (S.pinned) _scheduleSignsLivePush({ _now: true });
 }
 
 function _syncSignsDomFromState() {
@@ -1717,6 +1794,7 @@ function _syncSignsDomFromState() {
 
   const wheelSel = document.getElementById('signs-sel-wheel');
   if (wheelSel) wheelSel.value = _signsUiState.wheelPalette || 'auto';
+  _renderSignsCubeDock();
 }
 
 function _renderSignsCatalogGrid() {
@@ -1743,32 +1821,54 @@ function _renderSignsCatalogGrid() {
   grid.innerHTML = '';
   filtered.forEach(it => {
     const isActive = (it.value === _signsUiState.selectedId) || (it.value === _signsUiState.resolvedId);
-    const card = document.createElement('button');
-    card.type = 'button';
-    card.className = 'btn btn-secondary';
+    const cIdx = _signsUiState.cubeFaces.indexOf(it.value);
+    const inCube = cIdx >= 0;
+    const card = document.createElement('div');
+    card.setAttribute('role', 'button');
+    card.tabIndex = 0;
     card.style.cssText = [
       'display:flex',
       'flex-direction:column',
       'align-items:flex-start',
       'justify-content:space-between',
       'text-align:left',
-      'padding:0.55rem 0.7rem',
+      'padding:0.55rem 0.65rem',
       'border-radius:8px',
       'min-height:64px',
+      'cursor:pointer',
+      'transition:border-color 0.15s, background 0.15s',
       isActive
         ? 'border:1px solid #00e5ff; background:rgba(0,229,255,0.16); box-shadow:0 0 12px rgba(0,229,255,0.22);'
-        : 'border:1px solid rgba(255,255,255,0.1); background:rgba(255,255,255,0.04);'
+        : (inCube
+          ? 'border:1px solid rgba(0,229,255,0.45); background:rgba(0,229,255,0.07);'
+          : 'border:1px solid rgba(255,255,255,0.1); background:rgba(255,255,255,0.04);')
     ].join(';');
 
     const topRow = document.createElement('div');
     topRow.style.cssText = 'display:flex; width:100%; justify-content:space-between; align-items:center; gap:0.35rem;';
+
+    const cubeBtn = document.createElement('button');
+    cubeBtn.type = 'button';
+    cubeBtn.className = 'sign-cube-btn';
+    cubeBtn.title = t('signs_cube_dock_title', '4-Face Cube');
+    cubeBtn.style.cssText = 'flex-shrink:0; padding:2px 5px; border-radius:5px; font-size:0.7rem; line-height:1.1; cursor:pointer; font-family:monospace; ' +
+      (inCube
+        ? 'border:1px solid #00e5ff; background:rgba(0,229,255,0.26); color:#00e5ff; font-weight:700;'
+        : 'border:1px solid rgba(255,255,255,0.18); background:rgba(255,255,255,0.06); color:#cbd5e1; opacity:0.75;');
+    cubeBtn.textContent = inCube ? `🧊${cIdx + 1}` : '🧊';
+    cubeBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      _toggleSignCubeFace(it.value);
+    });
+    topRow.appendChild(cubeBtn);
+
     const titleSpan = document.createElement('strong');
-    titleSpan.style.cssText = 'font-size:0.82rem; line-height:1.2; color:#fff; overflow:hidden; text-overflow:ellipsis;';
+    titleSpan.style.cssText = 'font-size:0.8rem; line-height:1.2; color:#fff; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;';
     titleSpan.textContent = it.label || it.value;
     topRow.appendChild(titleSpan);
 
     const srcTag = document.createElement('span');
-    srcTag.style.cssText = 'font-size:0.65rem; padding:1px 5px; border-radius:4px; font-family:monospace; opacity:0.85; ' +
+    srcTag.style.cssText = 'flex-shrink:0; font-size:0.65rem; padding:1px 5px; border-radius:4px; font-family:monospace; opacity:0.85; ' +
       (it.fromSd ? 'background:rgba(46,229,133,0.2); color:#2ee585;' : 'background:rgba(255,255,255,0.1); color:#cbd5e1;');
     srcTag.textContent = it.fromSd ? 'DISK' : 'ROM';
     topRow.appendChild(srcTag);
@@ -1790,6 +1890,9 @@ function _renderSignsCatalogGrid() {
     card.addEventListener('click', async () => {
       _signsUiState.selectedId = it.value;
       _signsUiState.resolvedId = it.value;
+      if (_signsUiState.mode3d === 'cube4' && _signsUiState.cubeFaces.length > 0 && !_signsUiState.cubeFaces.includes(it.value)) {
+        _signsUiState.mode3d = 'auto';
+      }
       try {
         await API.post('/api/signs/preempt', _collectSignsLivePayload({
           id: it.value,
@@ -2055,6 +2158,9 @@ async function initSignsStudio() {
       if (typeof st.pitchOffset === 'number') _signsUiState.pitchOffset = st.pitchOffset;
       if (st.layers && typeof st.layers === 'object') {
         _signsUiState.layers = Object.assign(_signsUiState.layers, st.layers);
+      }
+      if (Array.isArray(st.cubeFaces)) {
+        _signsUiState.cubeFaces = st.cubeFaces.slice(0, 4);
       }
     }
     _syncSignsDomFromState();

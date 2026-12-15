@@ -46,6 +46,8 @@ pub struct DecodedSignScene {
     pub category: String,
     pub primary: DecodedVsgSign,
     pub neighbors: Vec<DecodedVsgSign>,
+    /// Face index mapping for 4-face Cube4 mode (`0` = primary, `1..=3` = `neighbors[m-1]`).
+    pub face_map: [usize; 4],
 }
 
 impl Default for DecodedSignScene {
@@ -55,7 +57,27 @@ impl Default for DecodedSignScene {
             category: String::new(),
             primary: DecodedVsgSign::default(),
             neighbors: Vec::new(),
+            face_map: [0, 0, 0, 0],
         }
+    }
+}
+
+impl DecodedSignScene {
+    #[inline]
+    pub fn cube_faces(&self) -> [&DecodedVsgSign; 4] {
+        let resolve = |idx: usize| -> &DecodedVsgSign {
+            if idx == 0 {
+                &self.primary
+            } else {
+                self.neighbors.get(idx - 1).unwrap_or(&self.primary)
+            }
+        };
+        [
+            resolve(self.face_map[0]),
+            resolve(self.face_map[1]),
+            resolve(self.face_map[2]),
+            resolve(self.face_map[3]),
+        ]
     }
 }
 
@@ -65,6 +87,7 @@ pub struct SignLiveSnapshot {
     pub carousel: bool,
     pub carousel_interval_sec: u16,
     pub requested_id: String,
+    pub cube_ids: Vec<String>,
     pub physics: SignPhysicsParams,
     pub ignite_seq: u32,
     pub request_seq: u32,
@@ -83,12 +106,30 @@ impl Default for SignLiveSnapshot {
             carousel: false,
             carousel_interval_sec: 8,
             requested_id: default_id.to_string(),
+            cube_ids: Vec::new(),
             physics: SignPhysicsParams::default(),
             ignite_seq: 1,
             request_seq: 0,
             scene: Arc::new(scene),
         }
     }
+}
+
+fn sanitize_cube_ids(raw: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(4);
+    for item in raw.iter().take(4) {
+        let clean = sanitize_sign_slug(item);
+        if clean.is_empty() {
+            continue;
+        }
+        if !out
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(&clean))
+        {
+            out.push(clean);
+        }
+    }
+    out
 }
 
 pub struct SignPreemptController {
@@ -120,23 +161,36 @@ impl SignPreemptController {
         slug_or_filter: Option<&str>,
         optional_physics: Option<SignPhysicsParams>,
         carousel_override: Option<bool>,
+        custom_cube_ids: Option<&[String]>,
     ) -> bool {
         let mut guard = self.writer_lock.lock();
         guard.0 = guard.0.wrapping_add(1);
         let salt = guard.0;
 
         let prev = self.live.load_full();
+        let mut next = (*prev).clone();
+        if let Some(ids) = custom_cube_ids {
+            next.cube_ids = sanitize_cube_ids(ids);
+        }
+
         let target = slug_or_filter
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .unwrap_or(&prev.requested_id);
+        let eff_mode = optional_physics
+            .map(|p| p.mode3d)
+            .unwrap_or(next.physics.mode3d);
+        let cube_slice = if eff_mode == SignMode3D::Cube4 && !next.cube_ids.is_empty() {
+            Some(next.cube_ids.as_slice())
+        } else {
+            None
+        };
 
-        let scene = match load_decoded_scene(target, salt) {
+        let scene = match load_decoded_scene_with_cube(target, salt, cube_slice) {
             Some(sc) => sc,
             None => return false,
         };
 
-        let mut next = (*prev).clone();
         next.pinned = true;
         next.requested_id = target.to_string();
         if let Some(p) = optional_physics {
@@ -170,10 +224,21 @@ impl SignPreemptController {
         physics: SignPhysicsParams,
         trigger_ignite: bool,
         carousel_toggle: Option<bool>,
+        custom_cube_ids: Option<&[String]>,
     ) {
         let mut guard = self.writer_lock.lock();
         let prev = self.live.load_full();
         let mut next = (*prev).clone();
+        let mode_switched_to_cube =
+            next.physics.mode3d != SignMode3D::Cube4 && physics.mode3d == SignMode3D::Cube4;
+        let mut cube_changed = false;
+        if let Some(ids) = custom_cube_ids {
+            let clean = sanitize_cube_ids(ids);
+            if clean != next.cube_ids {
+                next.cube_ids = clean;
+                cube_changed = true;
+            }
+        }
         next.physics = physics;
         if trigger_ignite {
             next.ignite_seq = next.ignite_seq.wrapping_add(1);
@@ -184,13 +249,38 @@ impl SignPreemptController {
                 guard.1 = Instant::now();
             }
         }
+
+        if next.pinned
+            && physics.mode3d == SignMode3D::Cube4
+            && (cube_changed || mode_switched_to_cube)
+        {
+            guard.0 = guard.0.wrapping_add(1);
+            let salt = guard.0;
+            let target = if !next.scene.resolved_id.is_empty() {
+                next.scene.resolved_id.as_str()
+            } else {
+                next.requested_id.as_str()
+            };
+            let cube_slice = if !next.cube_ids.is_empty() {
+                Some(next.cube_ids.as_slice())
+            } else {
+                None
+            };
+            if let Some(sc) = load_decoded_scene_with_cube(target, salt, cube_slice) {
+                next.scene = Arc::new(sc);
+            }
+        }
+
         self.live.store(Arc::new(next));
     }
 
     pub fn reload_active_if_matching(&self, slug: &str) {
         let cur = self.live.load_full();
-        if cur.pinned && cur.requested_id.eq_ignore_ascii_case(slug) {
-            let _ = self.pin_sign(Some(slug), None, None);
+        if cur.pinned
+            && (cur.requested_id.eq_ignore_ascii_case(slug)
+                || cur.cube_ids.iter().any(|c| c.eq_ignore_ascii_case(slug)))
+        {
+            let _ = self.pin_sign(Some(slug), None, None, None);
         }
     }
 
@@ -225,7 +315,12 @@ impl SignPreemptController {
                 break;
             }
         }
-        if let Some(scene) = load_decoded_scene(&items[idx].id, salt) {
+        let cube_slice = if prev.physics.mode3d == SignMode3D::Cube4 && !prev.cube_ids.is_empty() {
+            Some(prev.cube_ids.as_slice())
+        } else {
+            None
+        };
+        if let Some(scene) = load_decoded_scene_with_cube(&items[idx].id, salt, cube_slice) {
             let mut next = (*prev).clone();
             next.requested_id = items[idx].id.clone();
             next.ignite_seq = next.ignite_seq.wrapping_add(1);
@@ -364,6 +459,60 @@ fn decode_by_exact_id(slug: &str) -> Option<DecodedVsgSign> {
 }
 
 pub fn load_decoded_scene(slug_or_filter: &str, salt: u32) -> Option<DecodedSignScene> {
+    load_decoded_scene_with_cube(slug_or_filter, salt, None)
+}
+
+pub fn load_decoded_scene_with_cube(
+    slug_or_filter: &str,
+    salt: u32,
+    custom_cube_ids: Option<&[String]>,
+) -> Option<DecodedSignScene> {
+    if let Some(ids) = custom_cube_ids {
+        if !ids.is_empty() {
+            let mut primary_opt: Option<(DecodedVsgSign, String, String)> = None;
+            let mut neighbors: Vec<DecodedVsgSign> = Vec::with_capacity(3);
+            for raw in ids.iter().take(4) {
+                let clean = sanitize_sign_slug(raw);
+                if clean.is_empty() {
+                    continue;
+                }
+                if let Some(dec) = decode_by_exact_id(&clean) {
+                    if primary_opt.is_none() {
+                        let cat = BUILTIN_VSG_SIGNS
+                            .iter()
+                            .find(|b| b.id.eq_ignore_ascii_case(&clean))
+                            .map(|b| b.category)
+                            .unwrap_or("custom")
+                            .to_string();
+                        primary_opt = Some((dec, clean, cat));
+                    } else if neighbors.len() < 3 {
+                        neighbors.push(dec);
+                    }
+                }
+            }
+            if let Some((primary, resolved_id, category)) = primary_opt {
+                let unique_count = 1 + neighbors.len();
+                let mut face_map = [0usize; 4];
+                let mut seed = salt ^ 0x9E37_79B9u32;
+                for (f, slot) in face_map.iter_mut().enumerate() {
+                    if f < unique_count {
+                        *slot = f;
+                    } else {
+                        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                        *slot = ((seed >> 16) as usize) % unique_count;
+                    }
+                }
+                return Some(DecodedSignScene {
+                    resolved_id,
+                    category,
+                    primary,
+                    neighbors,
+                    face_map,
+                });
+            }
+        }
+    }
+
     let catalog = list_sign_catalog();
     if catalog.is_empty() {
         return None;
@@ -433,13 +582,30 @@ pub fn load_decoded_scene(slug_or_filter: &str, salt: u32) -> Option<DecodedSign
     }
 
     let mut neighbors = Vec::with_capacity(3);
-    for idx in pool {
-        if neighbors.len() >= 3 {
-            break;
+    let pool_len = pool.len();
+    if pool_len > 0 {
+        let start_off = (salt as usize) % pool_len;
+        for step in 0..pool_len {
+            if neighbors.len() >= 3 {
+                break;
+            }
+            let idx = pool[(start_off + step) % pool_len];
+            if let Some(dec) = decode_by_exact_id(&catalog[idx].id) {
+                neighbors.push(dec);
+            }
         }
-        if let Some(dec) = decode_by_exact_id(&catalog[idx].id) {
-            neighbors.push(dec);
-        }
+    }
+
+    let n = neighbors.len();
+    let mut face_map = [0usize; 4];
+    for (f, slot) in face_map.iter_mut().enumerate().skip(1) {
+        *slot = if f <= n {
+            f
+        } else if n > 0 {
+            1 + ((f - 1) % n)
+        } else {
+            0
+        };
     }
 
     Some(DecodedSignScene {
@@ -447,6 +613,7 @@ pub fn load_decoded_scene(slug_or_filter: &str, salt: u32) -> Option<DecodedSign
         category,
         primary,
         neighbors,
+        face_map,
     })
 }
 
@@ -683,10 +850,7 @@ impl Engine for SignEngine {
                 context.surface.clear();
                 return;
             }
-            let f1 = sc.neighbors.first().unwrap_or(&sc.primary);
-            let f2 = sc.neighbors.get(1).unwrap_or(&sc.primary);
-            let f3 = sc.neighbors.get(2).unwrap_or(f1);
-            let faces = [&sc.primary, f1, f2, f3];
+            let faces = sc.cube_faces();
             render_vsg_vector_frame(
                 context.surface,
                 &mut self.workspace,
@@ -703,10 +867,7 @@ impl Engine for SignEngine {
                 context.surface.clear();
                 return;
             }
-            let f1 = sc.neighbors.first().unwrap_or(&sc.primary);
-            let f2 = sc.neighbors.get(1).unwrap_or(&sc.primary);
-            let f3 = sc.neighbors.get(2).unwrap_or(f1);
-            let faces = [&sc.primary, f1, f2, f3];
+            let faces = sc.cube_faces();
             render_vsg_vector_frame(
                 context.surface,
                 &mut self.workspace,

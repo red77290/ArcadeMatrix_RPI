@@ -10,7 +10,7 @@ info:
     out-of-range values clamped/fallback) before being persisted atomically to
     `config.json`, and the running engine is notified live via
     `on_config_changed()`.
-  version: 3.0.0
+  version: 4.5.0
 servers:
   - url: http://arcadematrix.local:8080
     description: Default local mDNS address
@@ -32,6 +32,8 @@ tags:
     description: OTA update and version
   - name: Media
     description: Fonts and GIF playlists (dynamic option sources)
+  - name: Signs
+    description: Vintage Arcade Sign Studio (VSG1 vector signs, 3D Cube 4 selector, live light-physics & preemption)
 
 security:
   - ApiToken: []
@@ -1506,6 +1508,216 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /api/signs:
+    get:
+      tags: [Signs]
+      summary: List Vintage Sign catalog (ROM built-ins + `signs/*.vsg`)
+      description: Returns preset filters (`random`, `cat_arcade_jp`, `cat_publishers`, `cat_consoles`) followed by all VSG1 vector signs merged from ROM built-ins and the `signs/` directory.
+      responses:
+        '200':
+          description: Sign catalog entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SignCatalogEntry'
+
+  /api/signs/state:
+    get:
+      tags: [Signs]
+      summary: Get live Vintage Sign preemption, 60 FPS light-physics, and 4-face Cube selection state
+      responses:
+        '200':
+          description: Current sign studio live state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignLiveState'
+
+  /api/signs/preempt:
+    post:
+      tags: [Signs]
+      summary: Pin a Vintage Sign (or custom 4-face Cube) with max-priority preemption
+      security:
+        - ApiToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/SignPhysicsRequest'
+                - type: object
+                  properties:
+                    id:
+                      type: string
+                      description: Exact sign slug or preset (`random`, `cat_arcade_jp`, `cat_publishers`, `cat_consoles`)
+                      example: "sega_sonic"
+      responses:
+        '200':
+          description: Sign pinned on DMD
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: "pinned" }
+                  pinned: { type: boolean, example: true }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Sign could not be decoded or found
+    delete:
+      tags: [Signs]
+      summary: Unpin Vintage Sign preemption and resume normal engine rotation
+      security:
+        - ApiToken: []
+      responses:
+        '200':
+          description: Rotation resumed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: "resumed" }
+                  pinned: { type: boolean, example: false }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/signs/live:
+    post:
+      tags: [Signs]
+      summary: Update 60 FPS light-physics, 3D mode, layers, carousel, or Cube4 faces live
+      security:
+        - ApiToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/SignPhysicsRequest'
+                - type: object
+                  properties:
+                    ignite:
+                      type: boolean
+                      description: Trigger a fresh neon gas tube ignition flicker sequence
+                      example: false
+      responses:
+        '200':
+          description: Live physics updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: "ok" }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/signs/sync:
+    post:
+      tags: [Signs]
+      summary: Start background GitHub `_catalog/` VSG1 sync into `signs/`
+      security:
+        - ApiToken: []
+      responses:
+        '200':
+          description: Sync worker started or already running
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [started, already_running] }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/signs/sync-status:
+    get:
+      tags: [Signs]
+      summary: Poll background GitHub VSG1 catalog sync progress
+      responses:
+        '200':
+          description: Sync worker progress
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  state: { type: string, enum: [idle, running, done, error] }
+                  completed: { type: integer }
+                  total: { type: integer }
+                  dmdBlanked: { type: boolean }
+                  currentSlug: { type: string }
+                  error: { type: string }
+
+  /api/signs/upload:
+    post:
+      tags: [Signs]
+      summary: Upload a binary VSG1 vector sign file to `signs/<id>.vsg`
+      security:
+        - ApiToken: []
+      parameters:
+        - in: query
+          name: id
+          required: true
+          schema:
+            type: string
+            pattern: '^[a-z0-9_-]{1,47}$'
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: VSG1 file validated and saved
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: "ok" }
+                  id: { type: string, example: "sega_sonic" }
+                  bytes: { type: integer, example: 2140 }
+        '400':
+          description: Invalid VSG1 file size or CRC-32 mismatch
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/signs/file:
+    delete:
+      tags: [Signs]
+      summary: Delete a custom or synced `.vsg` file from `signs/`
+      security:
+        - ApiToken: []
+      parameters:
+        - in: query
+          name: id
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: File deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: "deleted" }
+        '400':
+          description: Missing `id` query parameter
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Sign file not found
+
 components:
   securitySchemes:
     ApiToken:
@@ -2050,3 +2262,75 @@ components:
         mqtt_custom_url:
           type: string
           default: ""
+    SignLayers:
+      type: object
+      properties:
+        body: { type: boolean }
+        box: { type: boolean }
+        neon: { type: boolean }
+        fiber: { type: boolean }
+        sweep: { type: boolean }
+    SignPhysicsRequest:
+      type: object
+      properties:
+        mode3d:
+          type: string
+          enum: [auto, 2d, spin360, gimbal, cube4]
+        wheelPalette:
+          type: string
+          enum: [auto, rainbow, sega, gold_cyan, danmaku, xbox]
+        cubeFaces:
+          type: array
+          maxItems: 4
+          items:
+            type: string
+          description: Optional custom 4-face Cube selection (0–4 unique sign slugs; empty resets to Auto; 1–3 randomly duplicate missing faces without duplicating decoded signs in RAM).
+        carousel: { type: boolean }
+        fiberSpeed: { type: number, minimum: 0.0, maximum: 3.0 }
+        neonGlow: { type: number, minimum: 0.0, maximum: 2.2 }
+        speed3d: { type: number, minimum: 0.0, maximum: 2.5 }
+        depth3d: { type: number, minimum: 0.15, maximum: 2.2 }
+        gasFlicker: { type: number, minimum: 0.0, maximum: 1.0 }
+        ledBloom: { type: number, minimum: 0.0, maximum: 1.0 }
+        coreIntensity: { type: number, minimum: 0.5, maximum: 1.6 }
+        yawOffset: { type: number, minimum: -3.15, maximum: 3.15 }
+        pitchOffset: { type: number, minimum: -0.68, maximum: 0.68 }
+        layers:
+          $ref: '#/components/schemas/SignLayers'
+    SignLiveState:
+      type: object
+      properties:
+        pinned: { type: boolean }
+        carousel: { type: boolean }
+        carouselIntervalSec: { type: integer }
+        id: { type: string }
+        resolvedId: { type: string }
+        sdAvailable: { type: boolean }
+        hasPsram: { type: boolean }
+        mode3d: { type: string, enum: [auto, 2d, spin360, gimbal, cube4] }
+        wheelPalette: { type: string, enum: [auto, rainbow, sega, gold_cyan, danmaku, xbox] }
+        fiberSpeed: { type: number }
+        neonGlow: { type: number }
+        speed3d: { type: number }
+        depth3d: { type: number }
+        gasFlicker: { type: number }
+        ledBloom: { type: number }
+        coreIntensity: { type: number }
+        yawOffset: { type: number }
+        pitchOffset: { type: number }
+        layers:
+          $ref: '#/components/schemas/SignLayers'
+        cubeFaces:
+          type: array
+          maxItems: 4
+          items:
+            type: string
+    SignCatalogEntry:
+      type: object
+      properties:
+        value: { type: string }
+        label: { type: string }
+        preset: { type: boolean }
+        category: { type: string }
+        bytes: { type: integer }
+        fromSd: { type: boolean }

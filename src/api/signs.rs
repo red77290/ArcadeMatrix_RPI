@@ -279,8 +279,22 @@ pub async fn get_signs_state() -> impl Responder {
             "neon": (p.layer_mask & SIGN_LAYER_NEON) != 0,
             "fiber": (p.layer_mask & SIGN_LAYER_FIBER) != 0,
             "sweep": (p.layer_mask & SIGN_LAYER_SWEEP) != 0,
-        }
+        },
+        "cubeFaces": snap.cube_ids,
     }))
+}
+
+fn parse_cube_faces_from_json(body: &Value) -> Option<Vec<String>> {
+    let arr = body.get("cubeFaces")?.as_array()?;
+    let mut out = Vec::with_capacity(4);
+    for v in arr.iter().take(4) {
+        if let Some(s) = v.as_str() {
+            if !s.trim().is_empty() {
+                out.push(s.trim().to_string());
+            }
+        }
+    }
+    Some(out)
 }
 
 #[get("/api/signs/sync-status")]
@@ -358,7 +372,8 @@ pub async fn post_signs_preempt(
 
     let req_id = body.get("id").and_then(Value::as_str);
     let carousel = body.get("carousel").and_then(Value::as_bool);
-    if !ctrl.pin_sign(req_id, Some(next_phys), carousel) {
+    let cube_faces = parse_cube_faces_from_json(&body);
+    if !ctrl.pin_sign(req_id, Some(next_phys), carousel, cube_faces.as_deref()) {
         return HttpResponse::NotFound()
             .json(json!({ "status": "error", "message": "Failed to decode VSG1 sign" }));
     }
@@ -380,7 +395,8 @@ pub async fn post_signs_live(
 
     let ignite = body.get("ignite").and_then(Value::as_bool).unwrap_or(false);
     let carousel = body.get("carousel").and_then(Value::as_bool);
-    ctrl.update_live_physics(next_phys, ignite, carousel);
+    let cube_faces = parse_cube_faces_from_json(&body);
+    ctrl.update_live_physics(next_phys, ignite, carousel, cube_faces.as_deref());
     HttpResponse::Ok().json(json!({ "status": "ok" }))
 }
 

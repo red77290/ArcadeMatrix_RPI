@@ -1,6 +1,6 @@
 //! Dual-Mode Vintage Arcade Sign Engine (`sign` & `sign_preempt`).
 //!
-//! - **Rotation Mode (`sign`)**: Multi-instance schema-driven engine (`15` `ConfigField`s) allowing
+//! - **Rotation Mode (`sign`)**: Multi-instance schema-driven engine (`16` `ConfigField`s) allowing
 //!   users to schedule multiple independent vector sign presets or category playlists in rotation.
 //! - **Max-Priority Live Preemption Mode (`sign_preempt`, `DisplaySourceId::SignPreempt = 95`)**:
 //!   Dedicated live HUB75 DMD controller backed by lock-free `ArcSwap<SignLiveSnapshot>` so WebUI
@@ -721,6 +721,7 @@ impl SignEngine {
         self.params.neon_glow = parse_f32_cfg(config, "sign_neon_glow", 1.05, 0.0, 2.2);
         self.params.speed_3d = parse_f32_cfg(config, "sign_3d_speed", 1.00, 0.0, 2.5);
         self.params.depth_3d = parse_f32_cfg(config, "sign_3d_depth", 1.00, 0.15, 2.2);
+        self.params.double_sided = config.get_bool("sign_3d_double_sided", false);
         self.params.gas_flicker = parse_f32_cfg(config, "sign_gas_flicker", 0.20, 0.0, 1.0);
         self.params.led_bloom = parse_f32_cfg(config, "sign_led_bloom", 0.25, 0.0, 1.0);
         self.params.core_intensity = parse_f32_cfg(config, "sign_core_intensity", 1.00, 0.5, 1.6);
@@ -1072,6 +1073,15 @@ pub static SIGN_DESCRIPTOR: fn() -> EngineDescriptor = || {
                     max_val: Some("2.2"),
                     step: Some("0.05"),
                     validation_policy: ValidationPolicy::Clamp,
+                    ..Default::default()
+                },
+                ConfigField {
+                    id: "sign_3d_double_sided",
+                    field_type: ConfigType::Boolean,
+                    label: "Double-Sided 3D",
+                    description: "Readable on both sides during 360° spin (off = single-face mirrored at 180°)",
+                    default_value: "false",
+                    validation_policy: ValidationPolicy::FallbackDefault,
                     ..Default::default()
                 },
                 ConfigField {

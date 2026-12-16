@@ -9,9 +9,9 @@ use crate::core::matrix::IDrawingSurface;
 
 pub const VSG_MAGIC: u32 = 0x3147_5356; // "VSG1" LE
 pub const VSG_VERSION: u8 = 1;
-pub const VSG_MAX_FILE_BYTES: usize = 12_288;
-pub const VSG_MAX_LAYERS: usize = 48;
-pub const VSG_MAX_TOTAL_VERTICES: usize = 2_400;
+pub const VSG_MAX_FILE_BYTES: usize = 262_144;
+pub const VSG_MAX_LAYERS: usize = 255;
+pub const VSG_MAX_TOTAL_VERTICES: usize = 65_535;
 pub const VSG_MAX_CUSTOM_FIBERS: usize = 256;
 
 pub const SIGN_LAYER_BODY: u8 = 1 << 0;
@@ -161,6 +161,9 @@ pub struct SignPhysicsParams {
     pub yaw_offset: f32,
     pub pitch_offset: f32,
     pub layer_mask: u8,
+    /// `false` = rigid 3D single-face (mirrored naturally when viewed from behind at 180°);
+    /// `true` = double-sided sign legible on both front and back faces.
+    pub double_sided: bool,
 }
 
 impl Default for SignPhysicsParams {
@@ -178,6 +181,7 @@ impl Default for SignPhysicsParams {
             yaw_offset: 0.0,
             pitch_offset: 0.0,
             layer_mask: SIGN_LAYERS_ALL,
+            double_sided: false,
         }
     }
 }
@@ -297,10 +301,10 @@ struct VsgScanHit {
     dir: i8,
 }
 
-const MAX_PROJ_PTS: usize = 1024;
-const MAX_RING_SPANS: usize = 96;
-const MAX_SIDE_QUADS: usize = 384;
-const MAX_PROJ_FIBERS: usize = 256;
+const MAX_PROJ_PTS: usize = 4096;
+const MAX_RING_SPANS: usize = 256;
+const MAX_SIDE_QUADS: usize = 1536;
+const MAX_PROJ_FIBERS: usize = 512;
 const MAX_ROW_WIDTH: usize = 512;
 const MAX_PANEL_HEIGHT: usize = 512;
 
@@ -1634,7 +1638,13 @@ pub fn render_vsg_vector_frame(
         let depth_scale = params.depth_3d.clamp(0.15, 2.4);
         let half_thick = (if has_box { 0.125 } else { 0.062 }) * depth_scale;
         let front_visible = cam.oz <= 0.0;
-        let u_flip = if front_visible { 1.0 } else { -1.0 };
+        // User-selectable 3D back-face mode: false = single rigid 3D face (mirrored naturally at 180°),
+        // true = double-sided sign legible on both front and back faces.
+        let u_flip = if params.double_sided && !front_visible {
+            -1.0
+        } else {
+            1.0
+        };
         let near_z = if front_visible {
             -half_thick
         } else {

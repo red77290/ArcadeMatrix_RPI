@@ -1624,6 +1624,7 @@ const _signsUiState = {
   coreIntensity: 1.0,
   yawOffset: 0.0,
   pitchOffset: 0.0,
+  doubleSided: false,
   layers: { body: true, box: true, neon: true, fiber: true, sweep: true }
 };
 
@@ -1631,6 +1632,7 @@ function _collectSignsLivePayload(extra) {
   return Object.assign({
     mode3d: _signsUiState.mode3d,
     wheelPalette: _signsUiState.wheelPalette,
+    doubleSided: Boolean(_signsUiState.doubleSided),
     cubeFaces: _signsUiState.cubeFaces.slice(0, 4),
     fiberSpeed: _signsUiState.fiberSpeed,
     neonGlow: _signsUiState.neonGlow,
@@ -1769,6 +1771,14 @@ function _syncSignsDomFromState() {
     btn.className = active ? 'btn btn-sm btn-primary signs-m3d-btn' : 'btn btn-sm btn-secondary signs-m3d-btn';
   });
 
+  const dsBtn = document.getElementById('btn-signs-doublesided');
+  if (dsBtn) {
+    dsBtn.textContent = _signsUiState.doubleSided
+      ? t('signs_btn_double_face', '🔄 Double Face')
+      : t('signs_btn_single_face', '🔄 Single Face');
+    dsBtn.className = _signsUiState.doubleSided ? 'btn btn-sm btn-primary' : 'btn btn-sm btn-secondary';
+  }
+
   document.querySelectorAll('.signs-layer-chip').forEach(chip => {
     const key = chip.getAttribute('data-layer');
     const on = Boolean(_signsUiState.layers[key]);
@@ -1872,6 +1882,36 @@ function _renderSignsCatalogGrid() {
       (it.fromSd ? 'background:rgba(46,229,133,0.2); color:#2ee585;' : 'background:rgba(255,255,255,0.1); color:#cbd5e1;');
     srcTag.textContent = it.fromSd ? 'DISK' : 'ROM';
     topRow.appendChild(srcTag);
+
+    if (it.fromSd) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'sign-del-btn';
+      delBtn.title = t('signs_btn_delete', 'Delete from disk');
+      delBtn.style.cssText = 'flex-shrink:0; padding:1px 5px; border-radius:5px; font-size:0.7rem; line-height:1.1; cursor:pointer; border:1px solid rgba(255,82,82,0.35); background:rgba(255,82,82,0.14); color:#ff6b6b;';
+      delBtn.textContent = '🗑';
+      delBtn.addEventListener('click', async e => {
+        e.stopPropagation();
+        if (!window.confirm(`${t('signs_confirm_delete', 'Delete this sign file from disk?')}\n(${it.label || it.value})`)) return;
+        try {
+          await API.delete(`/api/signs/file?id=${encodeURIComponent(it.value)}`);
+          const ci = _signsUiState.cubeFaces.indexOf(it.value);
+          if (ci >= 0) {
+            _signsUiState.cubeFaces.splice(ci, 1);
+            if (_signsUiState.pinned) _scheduleSignsLivePush({ _now: true });
+          }
+          invalidateCachedEndpoint('/api/signs');
+          const list = await API.get('/api/signs');
+          if (Array.isArray(list)) _signsUiState.catalog = list;
+          _renderSignsCubeDock();
+          _renderSignsCatalogGrid();
+          window.showToast(`${t('signs_toast_deleted', 'Sign deleted')}: ${it.label || it.value}`, 'success');
+        } catch (err) {
+          window.showToast(err.message || 'Delete failed', 'error');
+        }
+      });
+      topRow.appendChild(delBtn);
+    }
 
     const metaRow = document.createElement('div');
     metaRow.style.cssText = 'display:flex; width:100%; justify-content:space-between; align-items:center; margin-top:0.3rem; font-size:0.7rem; color:var(--text-muted); font-family:monospace;';
@@ -2020,6 +2060,15 @@ async function initSignsStudio() {
       });
     });
 
+    const dsBtn = document.getElementById('btn-signs-doublesided');
+    if (dsBtn) {
+      dsBtn.addEventListener('click', () => {
+        _signsUiState.doubleSided = !_signsUiState.doubleSided;
+        _syncSignsDomFromState();
+        _scheduleSignsLivePush({ _now: true });
+      });
+    }
+
     document.querySelectorAll('.signs-layer-chip').forEach(chip => {
       chip.addEventListener('click', () => {
         const key = chip.getAttribute('data-layer');
@@ -2143,6 +2192,7 @@ async function initSignsStudio() {
     if (st && typeof st === 'object') {
       _signsUiState.pinned = Boolean(st.pinned);
       _signsUiState.carousel = Boolean(st.carousel);
+      _signsUiState.doubleSided = Boolean(st.doubleSided);
       if (st.id) _signsUiState.selectedId = st.id;
       if (st.resolvedId) _signsUiState.resolvedId = st.resolvedId;
       if (st.mode3d) _signsUiState.mode3d = st.mode3d;

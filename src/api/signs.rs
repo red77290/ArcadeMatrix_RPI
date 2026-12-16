@@ -51,6 +51,9 @@ fn parse_physics_from_json(body: &Value, p: &mut SignPhysicsParams) {
     if let Some(w) = body.get("wheelPalette").and_then(Value::as_str) {
         p.wheel_override = SignWheelMode::from_str_opt(w);
     }
+    if let Some(ds) = body.get("doubleSided").and_then(Value::as_bool) {
+        p.double_sided = ds;
+    }
     if let Some(v) = body.get("fiberSpeed").and_then(Value::as_f64) {
         p.fiber_speed = (v as f32).clamp(0.0, 3.0);
     }
@@ -264,6 +267,7 @@ pub async fn get_signs_state() -> impl Responder {
         "hasPsram": true,
         "mode3d": p.mode3d.as_str(),
         "wheelPalette": p.wheel_override.as_str(),
+        "doubleSided": p.double_sided,
         "fiberSpeed": p.fiber_speed,
         "neonGlow": p.neon_glow,
         "speed3d": p.speed_3d,
@@ -418,7 +422,7 @@ pub async fn post_signs_upload(
     if !(28..=VSG_MAX_FILE_BYTES).contains(&body.len()) {
         return HttpResponse::BadRequest().json(json!({
             "status": "error",
-            "message": "Invalid VSG1 file size (28..12288 B)"
+            "message": format!("Invalid VSG1 file size (28..{} B)", VSG_MAX_FILE_BYTES)
         }));
     }
     let raw_id = query.id.as_deref().unwrap_or("custom_sign");

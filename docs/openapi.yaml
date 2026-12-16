@@ -1674,6 +1674,7 @@ paths:
             schema:
               type: string
               format: binary
+              description: Raw VSG1 binary payload (28 to 262144 bytes on Raspberry Pi)
       responses:
         '200':
           description: VSG1 file validated and saved
@@ -2279,6 +2280,10 @@ components:
         wheelPalette:
           type: string
           enum: [auto, rainbow, sega, gold_cyan, danmaku, xbox]
+        doubleSided:
+          type: boolean
+          default: false
+          description: "3D back-face mode: false = single rigid 3D face (mirrored naturally at 180°), true = double-sided legible on both front and back faces."
         cubeFaces:
           type: array
           maxItems: 4
@@ -2309,6 +2314,7 @@ components:
         hasPsram: { type: boolean }
         mode3d: { type: string, enum: [auto, 2d, spin360, gimbal, cube4] }
         wheelPalette: { type: string, enum: [auto, rainbow, sega, gold_cyan, danmaku, xbox] }
+        doubleSided: { type: boolean }
         fiberSpeed: { type: number }
         neonGlow: { type: number }
         speed3d: { type: number }

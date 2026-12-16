@@ -2025,7 +2025,7 @@ async function initSignsStudio() {
     const igniteBtn = document.getElementById('btn-signs-ignite');
     if (igniteBtn) {
       igniteBtn.addEventListener('click', () => {
-        _scheduleSignsLivePush({ ignite: true });
+        _scheduleSignsLivePush({ ignite: true, persist: false });
       });
     }
 
@@ -2085,7 +2085,10 @@ async function initSignsStudio() {
       el.addEventListener('input', () => {
         _signsUiState[prop] = parseFloat(el.value);
         _syncSignsDomFromState();
-        _scheduleSignsLivePush();
+        _scheduleSignsLivePush({ persist: false });
+      });
+      el.addEventListener('change', () => {
+        _scheduleSignsLivePush({ _now: true });
       });
     };
     bindSlider('signs-rng-fiber', 'fiberSpeed');

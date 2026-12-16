@@ -23,7 +23,7 @@ use crate::engines::renderers::sign_vector::{
 use arc_swap::ArcSwap;
 use linkme::distributed_slice;
 use parking_lot::Mutex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
@@ -132,6 +132,169 @@ fn sanitize_cube_ids(raw: &[String]) -> Vec<String> {
     out
 }
 
+const SIGN_STATE_FILE: &str = "state.json";
+const SIGN_STATE_TMP_FILE: &str = "_state.tmp";
+
+fn default_carousel_interval_sec() -> u16 {
+    8
+}
+fn default_fiber_speed() -> f32 {
+    1.10
+}
+fn default_neon_glow() -> f32 {
+    1.05
+}
+fn default_speed_3d() -> f32 {
+    1.00
+}
+fn default_depth_3d() -> f32 {
+    1.00
+}
+fn default_gas_flicker() -> f32 {
+    0.20
+}
+fn default_led_bloom() -> f32 {
+    0.25
+}
+fn default_core_intensity() -> f32 {
+    1.00
+}
+fn default_layer_mask() -> u8 {
+    crate::engines::renderers::sign_vector::SIGN_LAYERS_ALL
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PersistedSignState {
+    #[serde(default)]
+    pinned: bool,
+    #[serde(default)]
+    carousel: bool,
+    #[serde(default = "default_carousel_interval_sec")]
+    carousel_interval_sec: u16,
+    #[serde(default)]
+    requested_id: String,
+    #[serde(default)]
+    cube_ids: Vec<String>,
+    #[serde(default)]
+    mode3d: String,
+    #[serde(default)]
+    wheel_palette: String,
+    #[serde(default)]
+    double_sided: bool,
+    #[serde(default = "default_fiber_speed")]
+    fiber_speed: f32,
+    #[serde(default = "default_neon_glow")]
+    neon_glow: f32,
+    #[serde(default = "default_speed_3d")]
+    speed_3d: f32,
+    #[serde(default = "default_depth_3d")]
+    depth_3d: f32,
+    #[serde(default = "default_gas_flicker")]
+    gas_flicker: f32,
+    #[serde(default = "default_led_bloom")]
+    led_bloom: f32,
+    #[serde(default = "default_core_intensity")]
+    core_intensity: f32,
+    #[serde(default)]
+    yaw_offset: f32,
+    #[serde(default)]
+    pitch_offset: f32,
+    #[serde(default = "default_layer_mask")]
+    layer_mask: u8,
+}
+
+impl PersistedSignState {
+    fn from_snapshot(snap: &SignLiveSnapshot) -> Self {
+        let p = &snap.physics;
+        Self {
+            pinned: snap.pinned,
+            carousel: snap.carousel,
+            carousel_interval_sec: snap.carousel_interval_sec.max(3),
+            requested_id: snap.requested_id.clone(),
+            cube_ids: snap.cube_ids.clone(),
+            mode3d: p.mode3d.as_str().to_string(),
+            wheel_palette: p.wheel_override.as_str().to_string(),
+            double_sided: p.double_sided,
+            fiber_speed: p.fiber_speed,
+            neon_glow: p.neon_glow,
+            speed_3d: p.speed_3d,
+            depth_3d: p.depth_3d,
+            gas_flicker: p.gas_flicker,
+            led_bloom: p.led_bloom,
+            core_intensity: p.core_intensity,
+            yaw_offset: p.yaw_offset,
+            pitch_offset: p.pitch_offset,
+            layer_mask: p.layer_mask,
+        }
+    }
+
+    fn into_snapshot(self) -> SignLiveSnapshot {
+        let mut snap = SignLiveSnapshot::default();
+        snap.carousel = self.carousel;
+        snap.carousel_interval_sec = self.carousel_interval_sec.max(3);
+        let req = self.requested_id.trim();
+        if !req.is_empty() {
+            snap.requested_id = req.to_string();
+        }
+        snap.cube_ids = sanitize_cube_ids(&self.cube_ids);
+        snap.physics = SignPhysicsParams {
+            mode3d: SignMode3D::from_str_opt(&self.mode3d),
+            wheel_override: SignWheelMode::from_str_opt(&self.wheel_palette),
+            fiber_speed: self.fiber_speed.clamp(0.0, 3.0),
+            neon_glow: self.neon_glow.clamp(0.0, 2.2),
+            speed_3d: self.speed_3d.clamp(0.0, 2.5),
+            depth_3d: self.depth_3d.clamp(0.15, 2.2),
+            gas_flicker: self.gas_flicker.clamp(0.0, 1.0),
+            led_bloom: self.led_bloom.clamp(0.0, 1.0),
+            core_intensity: self.core_intensity.clamp(0.5, 1.6),
+            yaw_offset: self.yaw_offset.clamp(-3.15, 3.15),
+            pitch_offset: self.pitch_offset.clamp(-0.68, 0.68),
+            layer_mask: self.layer_mask & crate::engines::renderers::sign_vector::SIGN_LAYERS_ALL,
+            double_sided: self.double_sided,
+        };
+        if self.pinned {
+            let cube_slice =
+                if snap.physics.mode3d == SignMode3D::Cube4 && !snap.cube_ids.is_empty() {
+                    Some(snap.cube_ids.as_slice())
+                } else {
+                    None
+                };
+            if let Some(sc) = load_decoded_scene_with_cube(&snap.requested_id, 1, cube_slice) {
+                snap.scene = Arc::new(sc);
+                snap.pinned = true;
+                snap.request_seq = 1;
+            }
+        }
+        snap
+    }
+}
+
+fn save_snapshot_to_path(snap: &SignLiveSnapshot, path: &Path) -> bool {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let payload = match serde_json::to_vec_pretty(&PersistedSignState::from_snapshot(snap)) {
+        Ok(b) => b,
+        Err(_) => return false,
+    };
+    let tmp = path.with_file_name(SIGN_STATE_TMP_FILE);
+    if std::fs::write(&tmp, &payload).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return false;
+    }
+    if std::fs::rename(&tmp, path).is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return false;
+    }
+    true
+}
+
+fn load_snapshot_from_path(path: &Path) -> Option<SignLiveSnapshot> {
+    let raw = std::fs::read(path).ok()?;
+    let state: PersistedSignState = serde_json::from_slice(&raw).ok()?;
+    Some(state.into_snapshot())
+}
+
 pub struct SignPreemptController {
     live: ArcSwap<SignLiveSnapshot>,
     writer_lock: Mutex<(u32, Instant)>, // (carousel_salt, last_carousel_step)
@@ -139,8 +302,13 @@ pub struct SignPreemptController {
 
 impl SignPreemptController {
     fn new() -> Self {
+        #[cfg(not(test))]
+        let initial =
+            load_snapshot_from_path(&signs_directory().join(SIGN_STATE_FILE)).unwrap_or_default();
+        #[cfg(test)]
+        let initial = SignLiveSnapshot::default();
         Self {
-            live: ArcSwap::from_pointee(SignLiveSnapshot::default()),
+            live: ArcSwap::from_pointee(initial),
             writer_lock: Mutex::new((1, Instant::now())),
         }
     }
@@ -148,6 +316,19 @@ impl SignPreemptController {
     pub fn global() -> &'static Self {
         static INSTANCE: OnceLock<SignPreemptController> = OnceLock::new();
         INSTANCE.get_or_init(Self::new)
+    }
+
+    /// Atomically persists the global Vintage Signs live configuration to `signs/state.json`
+    /// so physics, 3D mode, Double-Sided, Cube 4 faces, and pinned sign survive reboots.
+    pub fn save_persisted_state(&self) {
+        #[cfg(not(test))]
+        {
+            let snap = self.live.load_full();
+            let path = signs_directory().join(SIGN_STATE_FILE);
+            if !save_snapshot_to_path(&snap, &path) {
+                tracing::warn!("Failed to persist Vintage Signs state to {:?}", path);
+            }
+        }
     }
 
     /// Wait-free, zero-allocation snapshot load for the H-Core `matrix-render` thread.
@@ -1173,3 +1354,44 @@ pub static SIGN_DESCRIPTOR: fn() -> EngineDescriptor = || {
         create_sign_engine,
     )
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn persisted_sign_state_round_trip() {
+        let mut snap = SignLiveSnapshot::default();
+        snap.pinned = true;
+        snap.carousel = true;
+        snap.requested_id = "snes_neon".to_string();
+        snap.cube_ids = vec!["snes_neon".to_string(), "nintendo_dual_neon".to_string()];
+        snap.physics.mode3d = SignMode3D::Cube4;
+        snap.physics.double_sided = true;
+        snap.physics.neon_glow = 1.65;
+        snap.physics.depth_3d = 1.45;
+        snap.physics.layer_mask = SIGN_LAYER_BODY | SIGN_LAYER_NEON;
+
+        let dir = std::env::temp_dir().join(format!(
+            "arcadematrix_sign_state_test_{}",
+            std::process::id()
+        ));
+        let path = dir.join("state.json");
+        assert!(save_snapshot_to_path(&snap, &path));
+        let restored = load_snapshot_from_path(&path).expect("restored state");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        assert!(restored.pinned);
+        assert!(restored.carousel);
+        assert_eq!(restored.requested_id, "snes_neon");
+        assert_eq!(restored.cube_ids, vec!["snes_neon", "nintendo_dual_neon"]);
+        assert_eq!(restored.physics.mode3d, SignMode3D::Cube4);
+        assert!(restored.physics.double_sided);
+        assert!((restored.physics.neon_glow - 1.65).abs() < 1e-4);
+        assert!((restored.physics.depth_3d - 1.45).abs() < 1e-4);
+        assert_eq!(
+            restored.physics.layer_mask,
+            SIGN_LAYER_BODY | SIGN_LAYER_NEON
+        );
+    }
+}

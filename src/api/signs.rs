@@ -357,7 +357,9 @@ pub async fn delete_signs_preempt(req: HttpRequest, data: web::Data<AppState>) -
     if let Err(e) = check_auth(&req, &data.config) {
         return e;
     }
-    SignPreemptController::global().unpin();
+    let ctrl = SignPreemptController::global();
+    ctrl.unpin();
+    ctrl.save_persisted_state();
     HttpResponse::Ok().json(json!({ "status": "resumed", "pinned": false }))
 }
 
@@ -381,6 +383,7 @@ pub async fn post_signs_preempt(
         return HttpResponse::NotFound()
             .json(json!({ "status": "error", "message": "Failed to decode VSG1 sign" }));
     }
+    ctrl.save_persisted_state();
     HttpResponse::Ok().json(json!({ "status": "pinned", "pinned": true }))
 }
 
@@ -398,9 +401,13 @@ pub async fn post_signs_live(
     parse_physics_from_json(&body, &mut next_phys);
 
     let ignite = body.get("ignite").and_then(Value::as_bool).unwrap_or(false);
+    let persist = body.get("persist").and_then(Value::as_bool).unwrap_or(true);
     let carousel = body.get("carousel").and_then(Value::as_bool);
     let cube_faces = parse_cube_faces_from_json(&body);
     ctrl.update_live_physics(next_phys, ignite, carousel, cube_faces.as_deref());
+    if persist {
+        ctrl.save_persisted_state();
+    }
     HttpResponse::Ok().json(json!({ "status": "ok" }))
 }
 

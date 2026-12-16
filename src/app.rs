@@ -218,6 +218,10 @@ impl ArcadeMatrixApp {
         // Start MQTT client background worker
         crate::engines::frontend_sync::start_mqtt_client(Arc::clone(&self.config));
 
+        // Eagerly restore persisted Vintage Signs global configuration before H-Core spawns
+        // so signs/state.json I/O and any pinned .vsg decode never touch the render thread.
+        let _ = crate::engines::sign::SignPreemptController::global();
+
         // Graceful shutdown flag, shared with the render loop.
         let running = Arc::new(std::sync::atomic::AtomicBool::new(true));
 

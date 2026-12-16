@@ -284,6 +284,7 @@ struct VsgSideQuad {
     by_q4: i16,
     color_565: u16,
     half_stroke_px: u8,
+    layer_idx: u8,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -305,6 +306,7 @@ const MAX_PROJ_PTS: usize = 4096;
 const MAX_RING_SPANS: usize = 256;
 const MAX_SIDE_QUADS: usize = 1536;
 const MAX_PROJ_FIBERS: usize = 512;
+const MAX_X_HITS: usize = 128;
 const MAX_ROW_WIDTH: usize = 512;
 const MAX_PANEL_HEIGHT: usize = 512;
 
@@ -315,7 +317,7 @@ struct VsgWorkScratch {
     ring_closed: [u8; MAX_RING_SPANS],
     side_quads: [VsgSideQuad; MAX_SIDE_QUADS],
     proj_fibers: [VsgProjFiber; MAX_PROJ_FIBERS],
-    x_hits: [VsgScanHit; 64],
+    x_hits: [VsgScanHit; MAX_X_HITS],
     out_row: [u16; MAX_ROW_WIDTH],
 }
 
@@ -328,7 +330,7 @@ impl Default for VsgWorkScratch {
             ring_closed: [0; MAX_RING_SPANS],
             side_quads: [VsgSideQuad::default(); MAX_SIDE_QUADS],
             proj_fibers: [VsgProjFiber::default(); MAX_PROJ_FIBERS],
-            x_hits: [VsgScanHit::default(); 64],
+            x_hits: [VsgScanHit::default(); MAX_X_HITS],
             out_row: [0; MAX_ROW_WIDTH],
         }
     }
@@ -832,7 +834,7 @@ fn fill_compound_polygon(
                 let a = sc.proj_pts[st + i];
                 let b = sc.proj_pts[st + ((i + 1) % n)];
                 if (a.y <= sy && b.y > sy) || (b.y <= sy && a.y > sy) {
-                    if hit_count < 64 {
+                    if hit_count < MAX_X_HITS {
                         sc.x_hits[hit_count] = VsgScanHit {
                             x: a.x + ((sy - a.y) / (b.y - a.y)) * (b.x - a.x),
                             dir: if b.y > a.y { 1 } else { -1 },
@@ -1752,7 +1754,9 @@ pub fn render_vsg_vector_frame(
 
             let mut quad_count = 0usize;
             if let Some(sc) = ws.scratch.as_mut() {
-                for ly in &primary_sign.layers {
+                let total_verts = primary_sign.vertices.len();
+                let global_step = total_verts.div_ceil(MAX_SIDE_QUADS).max(1);
+                for (l_idx, ly) in primary_sign.layers.iter().enumerate() {
                     let g_env = gains[(ly.group & 3) as usize];
                     for r in 0..(ly.ring_count as usize) {
                         let rd = primary_sign.rings[ly.start_ring as usize + r];
@@ -1761,12 +1765,18 @@ pub fn render_vsg_vector_frame(
                             continue;
                         }
                         let segs = if rd.closed { vc } else { vc - 1 };
-                        let step = if segs > 96 { 2 } else { 1 };
+                        let step = global_step;
                         let mut i = 0usize;
                         while i < segs && quad_count < MAX_SIDE_QUADS {
+                            let next_idx = if i + step < segs {
+                                i + step
+                            } else if rd.closed {
+                                0
+                            } else {
+                                vc - 1
+                            };
                             let va = primary_sign.vertices[rd.start_vertex as usize + i];
-                            let vb =
-                                primary_sign.vertices[rd.start_vertex as usize + ((i + step) % vc)];
+                            let vb = primary_sign.vertices[rd.start_vertex as usize + next_idx];
                             let ax = va.x * fit_scale * u_flip;
                             let ay = va.y * fit_scale;
                             let bx = vb.x * fit_scale * u_flip;
@@ -1804,6 +1814,7 @@ pub fn render_vsg_vector_frame(
                                     } else {
                                         0
                                     },
+                                    layer_idx: l_idx as u8,
                                 };
                                 quad_count += 1;
                             }
@@ -1811,8 +1822,12 @@ pub fn render_vsg_vector_frame(
                         }
                     }
                 }
-                sc.side_quads[..quad_count]
-                    .sort_unstable_by(|a, b| b.dist_sq.total_cmp(&a.dist_sq));
+                // Far-to-near painter's order; break coincident depth ties deterministically by ascending layer_idx.
+                sc.side_quads[..quad_count].sort_unstable_by(|a, b| {
+                    let aq = (a.dist_sq * 2048.0).round() as i64;
+                    let bq = (b.dist_sq * 2048.0).round() as i64;
+                    bq.cmp(&aq).then_with(|| a.layer_idx.cmp(&b.layer_idx))
+                });
             }
 
             for q_idx in 0..quad_count {

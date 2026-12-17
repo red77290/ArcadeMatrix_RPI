@@ -1667,10 +1667,25 @@ paths:
       parameters:
         - in: query
           name: id
-          required: true
+          required: false
           schema:
             type: string
             pattern: '^[a-z0-9_-]{1,47}$'
+          description: Sanitized destination sign slug (auto-derived from `name` if omitted)
+        - in: query
+          name: name
+          required: false
+          schema:
+            type: string
+            maxLength: 39
+          description: Optional display label persisted in `signs/_tags.tsv`
+        - in: query
+          name: tags
+          required: false
+          schema:
+            type: string
+            maxLength: 47
+          description: Optional comma-separated lowercase tags persisted in `signs/_tags.tsv`
       requestBody:
         required: true
         content:
@@ -1688,17 +1703,55 @@ paths:
                 type: object
                 properties:
                   status: { type: string, example: "ok" }
-                  id: { type: string, example: "sega_sonic" }
+                  id: { type: string, example: "coca_cola" }
+                  label: { type: string, example: "Coca-Cola" }
+                  category: { type: string, example: "brands" }
+                  tags: { type: string, example: "brands,drinks" }
                   bytes: { type: integer, example: 2140 }
         '400':
           description: Invalid VSG1 file size or CRC-32 mismatch
         '401':
           $ref: '#/components/responses/Unauthorized'
 
+  /api/signs/meta:
+    post:
+      tags: [Signs]
+      summary: Update a sign's display name and comma-separated tags in `signs/_tags.tsv`
+      security:
+        - ApiToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string, example: "coca_cola" }
+                label: { type: string, maxLength: 39, example: "Coca-Cola" }
+                tags: { type: string, maxLength: 47, example: "brands,drinks,vintage" }
+      responses:
+        '200':
+          description: Metadata saved to `signs/_tags.tsv`
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: "ok" }
+                  id: { type: string, example: "coca_cola" }
+                  label: { type: string, example: "Coca-Cola" }
+                  category: { type: string, example: "brands" }
+                  tags: { type: string, example: "brands,drinks,vintage" }
+        '400':
+          description: Missing `id` or invalid payload
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /api/signs/file:
     delete:
       tags: [Signs]
-      summary: Delete a custom or synced `.vsg` file from `signs/`
+      summary: Delete a custom or synced `.vsg` file from `signs/` (and its `signs/_tags.tsv` entry)
       security:
         - ApiToken: []
       parameters:

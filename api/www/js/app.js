@@ -1807,11 +1807,176 @@ function _syncSignsDomFromState() {
   _renderSignsCubeDock();
 }
 
+function _signEsc(s) {
+  return String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+function _signSlugify(s) {
+  return String(s || '').replace(/\.vsg$/i, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9-]+/g, '_').replace(/^[_-]+|[_-]+$/g, '').slice(0, 39) || 'custom_sign';
+}
+
+function _signTagsArr(it) {
+  const raw = String((it && (it.tags || it.category)) || 'custom');
+  const out = [];
+  raw.split(',').forEach(s => { const k = s.trim().toLowerCase(); if (k && !out.includes(k)) out.push(k); });
+  return out.length ? out : ['custom'];
+}
+
+function _signTagLabel(tg) {
+  const k = `opt_sign_cat_${tg}`;
+  const loc = t(k, '');
+  if (loc && loc !== k) return loc;
+  return String(tg || '').replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+}
+
+function _signAllTagCounts() {
+  const map = new Map();
+  _signsUiState.catalog.filter(it => !it.preset).forEach(it => {
+    _signTagsArr(it).forEach(tg => map.set(tg, (map.get(tg) || 0) + 1));
+  });
+  return map;
+}
+
+function _renderSignsCatPills() {
+  const wrap = document.getElementById('signs-cat-pills');
+  if (!wrap) return;
+  const counts = _signAllTagCounts();
+  const total = _signsUiState.catalog.filter(it => !it.preset).length;
+  if (_signsUiState.selectedCat !== 'all' && !counts.has(_signsUiState.selectedCat)) {
+    _signsUiState.selectedCat = 'all';
+  }
+  const tags = Array.from(counts.keys()).sort((a, b) => a.localeCompare(b));
+  const pills = [
+    ['all', `${t('signs_cat_all', 'All')} (${total})`],
+    ...tags.map(tg => [tg, `${_signTagLabel(tg)} (${counts.get(tg)})`])
+  ];
+  wrap.innerHTML = pills.map(([k, lbl]) =>
+    `<button type="button" class="btn btn-sm ${_signsUiState.selectedCat === k ? 'btn-primary' : 'btn-secondary'} signs-cat-btn" data-cat="${_signEsc(k)}">${_signEsc(lbl)}</button>`
+  ).join('');
+  wrap.querySelectorAll('.signs-cat-btn').forEach(b => b.addEventListener('click', () => {
+    _signsUiState.selectedCat = b.getAttribute('data-cat') || 'all';
+    _renderSignsCatalogGrid();
+  }));
+}
+
+function _openSignMetaModal(mode, item) {
+  const isUp = mode === 'upload';
+  const prev = document.getElementById('sign-meta-modal-overlay');
+  if (prev) prev.remove();
+  const ov = document.createElement('div');
+  ov.id = 'sign-meta-modal-overlay';
+  ov.className = 'modal-overlay';
+  const allTags = Array.from(_signAllTagCounts().keys()).sort((a, b) => a.localeCompare(b));
+  const initName = isUp ? '' : (item.label || item.value || '');
+  const initTags = isUp
+    ? (_signsUiState.selectedCat !== 'all' ? _signsUiState.selectedCat : '')
+    : _signTagsArr(item).join(', ');
+  ov.innerHTML = `<div class="modal-box" style="max-width:460px;width:92vw">
+    <div class="modal-header"><h3 class="modal-title">${isUp ? '⬆ ' : '🏷️ '}${_signEsc(t(isUp ? 'signs_modal_upload_title' : 'signs_modal_edit_title', isUp ? 'Upload Sign (.vsg)' : 'Edit Sign Name & Tags'))}</h3><button type="button" class="modal-close" aria-label="Close">×</button></div>
+    <div style="display:flex;flex-direction:column;gap:.85rem;padding:1rem 1.25rem">
+      ${isUp ? `<div class="form-group" style="margin:0"><label style="display:block;margin-bottom:.35rem">${_signEsc(t('signs_field_file', 'VSG File (.vsg)'))}</label><input type="file" id="sm-file" class="input" accept=".vsg,application/octet-stream" style="padding:.45rem"><div id="sm-file-info" style="font-size:.74rem;color:var(--text-muted);margin-top:.25rem;font-family:monospace"></div></div>` : ''}
+      <div class="form-group" style="margin:0"><label style="display:block;margin-bottom:.35rem">${_signEsc(t('signs_field_name', 'Sign Name'))}</label><input type="text" id="sm-name" class="input" maxlength="39" placeholder="${_signEsc(t('signs_field_name_ph', 'e.g. Coca-Cola, SEGA, Diner…'))}" value="${_signEsc(initName)}"><div style="font-size:.72rem;color:var(--text-muted);margin-top:.25rem;font-family:monospace">${_signEsc(t('signs_field_file_out', 'File:'))} <strong id="sm-slug" style="color:#00e5ff">${_signEsc(isUp ? 'custom_sign.vsg' : `${item.value}.vsg`)}</strong></div></div>
+      <div class="form-group" style="margin:0"><label style="display:block;margin-bottom:.35rem">${_signEsc(t('signs_field_tags', 'Tags (comma-separated)'))}</label><input type="text" id="sm-tags" class="input" maxlength="47" placeholder="${_signEsc(t('signs_field_tags_ph', 'e.g. brands, drinks, vintage'))}" value="${_signEsc(initTags)}">${allTags.length ? `<div id="sm-tag-chips" style="display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.45rem">${allTags.map(tg => `<button type="button" class="btn btn-sm btn-secondary sm-chip" data-tg="${_signEsc(tg)}" style="padding:2px 8px;font-size:.73rem">+ ${_signEsc(tg)}</button>`).join('')}</div>` : ''}</div>
+    </div>
+    <div class="modal-footer"><button type="button" class="btn btn-secondary sm-cancel">${_signEsc(t('gifs_cancel', 'Cancel'))}</button><button type="button" id="sm-submit" class="btn btn-primary">${_signEsc(isUp ? t('signs_btn_upload_vsg', '⬆ Upload .vsg') : t('signs_btn_save', '💾 Save'))}</button></div>
+  </div>`;
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  ov.querySelector('.modal-close').onclick = close;
+  ov.querySelector('.sm-cancel').onclick = close;
+  ov.addEventListener('click', e => { if (e.target === ov) close(); });
+
+  const fEl = ov.querySelector('#sm-file'), fInfo = ov.querySelector('#sm-file-info');
+  const nEl = ov.querySelector('#sm-name'), slugEl = ov.querySelector('#sm-slug'), tEl = ov.querySelector('#sm-tags'), subBtn = ov.querySelector('#sm-submit');
+  const parseTagsVal = () => tEl.value.split(/[,;]/).map(s => s.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '_').replace(/^[_-]+|[_-]+$/g, '')).filter(Boolean);
+  const syncChips = () => {
+    const cur = new Set(parseTagsVal());
+    ov.querySelectorAll('.sm-chip').forEach(c => {
+      const tg = c.getAttribute('data-tg'), on = cur.has(tg);
+      c.className = `btn btn-sm ${on ? 'btn-primary' : 'btn-secondary'} sm-chip`;
+      c.textContent = (on ? '✓ ' : '+ ') + tg;
+    });
+  };
+  const syncSlug = () => {
+    if (!isUp) return;
+    const base = nEl.value.trim() || (fEl && fEl.files[0] ? fEl.files[0].name : '');
+    slugEl.textContent = _signSlugify(base) + '.vsg';
+  };
+  if (fEl) {
+    fEl.addEventListener('change', () => {
+      const f = fEl.files && fEl.files[0];
+      if (!f) { if (fInfo) fInfo.textContent = ''; return; }
+      if (fInfo) fInfo.textContent = `${f.name} (${(f.size / 1024).toFixed(1)} KB)`;
+      if (!nEl.value.trim()) {
+        nEl.value = f.name.replace(/\.vsg$/i, '').replace(/[_-]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase()).trim().slice(0, 39);
+      }
+      syncSlug();
+    });
+  }
+  nEl.addEventListener('input', syncSlug);
+  tEl.addEventListener('input', syncChips);
+  ov.querySelectorAll('.sm-chip').forEach(c => c.addEventListener('click', () => {
+    const tg = c.getAttribute('data-tg'), arr = parseTagsVal(), idx = arr.indexOf(tg);
+    if (idx >= 0) arr.splice(idx, 1); else arr.push(tg);
+    tEl.value = arr.join(', ');
+    syncChips();
+  }));
+  syncChips(); syncSlug();
+
+  subBtn.onclick = async () => {
+    const label = nEl.value.trim().slice(0, 39);
+    const tags = Array.from(new Set(parseTagsVal())).join(',');
+    subBtn.disabled = true;
+    try {
+      if (isUp) {
+        const file = fEl && fEl.files && fEl.files[0];
+        if (!file) { window.showToast(t('signs_field_file', 'VSG File (.vsg)'), 'warning'); subBtn.disabled = false; return; }
+        const slug = _signSlugify(label || file.name);
+        const buf = await file.arrayBuffer();
+        const qs = `id=${encodeURIComponent(slug)}${label ? `&name=${encodeURIComponent(label)}` : ''}${tags ? `&tags=${encodeURIComponent(tags)}` : ''}`;
+        const res = await fetch(`/api/signs/upload?${qs}`, {
+          method: 'POST',
+          headers: authHeaders({ 'Content-Type': 'application/octet-stream' }),
+          body: buf
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`);
+        invalidateCachedEndpoint('/api/signs');
+        const list = await API.get('/api/signs');
+        if (Array.isArray(list)) _signsUiState.catalog = list;
+        const savedId = data.id || slug;
+        _signsUiState.selectedId = savedId;
+        _signsUiState.resolvedId = savedId;
+        await API.post('/api/signs/preempt', _collectSignsLivePayload({ id: savedId }));
+        _signsUiState.pinned = true;
+        close();
+        _syncSignsDomFromState();
+        _renderSignsCatalogGrid();
+        window.showToast(`${t('signs_toast_uploaded', 'Binary .vsg sign saved to signs/ directory')}: ${label || savedId}`, 'success');
+      } else {
+        await API.post('/api/signs/meta', { id: item.value, label, tags });
+        invalidateCachedEndpoint('/api/signs');
+        const list = await API.get('/api/signs');
+        if (Array.isArray(list)) _signsUiState.catalog = list;
+        close();
+        _renderSignsCubeDock();
+        _renderSignsCatalogGrid();
+        window.showToast(`${t('signs_toast_meta_saved', 'Sign updated')}: ${label || item.value}`, 'success');
+      }
+    } catch (err) {
+      window.showToast(err.message || 'Save failed', 'error');
+      subBtn.disabled = false;
+    }
+  };
+}
+
 function _renderSignsCatalogGrid() {
   const grid = document.getElementById('signs-catalog-grid');
   const countBadge = document.getElementById('signs-count-badge');
   if (!grid) return;
 
+  _renderSignsCatPills();
   const signItems = _signsUiState.catalog.filter(it => !it.preset);
   if (countBadge) {
     countBadge.textContent = `VSG1 · ${signItems.length}`;
@@ -1820,9 +1985,9 @@ function _renderSignsCatalogGrid() {
   const q = (_signsUiState.searchQuery || '').trim().toLowerCase();
   const cat = _signsUiState.selectedCat || 'all';
   const filtered = signItems.filter(it => {
-    if (cat !== 'all' && it.category && it.category !== cat) return false;
+    if (cat !== 'all' && !_signTagsArr(it).includes(cat)) return false;
     if (q) {
-      const hay = `${it.value || ''} ${it.label || ''} ${it.category || ''}`.toLowerCase();
+      const hay = `${it.value || ''} ${it.label || ''} ${it.tags || it.category || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -1833,6 +1998,7 @@ function _renderSignsCatalogGrid() {
     const isActive = (it.value === _signsUiState.selectedId) || (it.value === _signsUiState.resolvedId);
     const cIdx = _signsUiState.cubeFaces.indexOf(it.value);
     const inCube = cIdx >= 0;
+    const tgs = _signTagsArr(it);
     const card = document.createElement('div');
     card.setAttribute('role', 'button');
     card.tabIndex = 0;
@@ -1844,7 +2010,7 @@ function _renderSignsCatalogGrid() {
       'text-align:left',
       'padding:0.55rem 0.65rem',
       'border-radius:8px',
-      'min-height:64px',
+      'min-height:66px',
       'cursor:pointer',
       'transition:border-color 0.15s, background 0.15s',
       isActive
@@ -1855,7 +2021,7 @@ function _renderSignsCatalogGrid() {
     ].join(';');
 
     const topRow = document.createElement('div');
-    topRow.style.cssText = 'display:flex; width:100%; justify-content:space-between; align-items:center; gap:0.35rem;';
+    topRow.style.cssText = 'display:flex; width:100%; justify-content:space-between; align-items:center; gap:0.3rem;';
 
     const cubeBtn = document.createElement('button');
     cubeBtn.type = 'button';
@@ -1877,11 +2043,17 @@ function _renderSignsCatalogGrid() {
     titleSpan.textContent = it.label || it.value;
     topRow.appendChild(titleSpan);
 
-    const srcTag = document.createElement('span');
-    srcTag.style.cssText = 'flex-shrink:0; font-size:0.65rem; padding:1px 5px; border-radius:4px; font-family:monospace; opacity:0.85; ' +
-      (it.fromSd ? 'background:rgba(46,229,133,0.2); color:#2ee585;' : 'background:rgba(255,255,255,0.1); color:#cbd5e1;');
-    srcTag.textContent = it.fromSd ? 'DISK' : 'ROM';
-    topRow.appendChild(srcTag);
+    const metaBtn = document.createElement('button');
+    metaBtn.type = 'button';
+    metaBtn.className = 'sign-meta-btn';
+    metaBtn.title = t('signs_btn_edit_meta', 'Edit name & tags');
+    metaBtn.style.cssText = 'flex-shrink:0; padding:1px 5px; border-radius:5px; font-size:0.68rem; line-height:1.1; cursor:pointer; border:1px solid rgba(255,255,255,0.18); background:rgba(255,255,255,0.07); color:#cbd5e1;';
+    metaBtn.textContent = '🏷';
+    metaBtn.addEventListener('click', e => {
+      e.stopPropagation();
+      _openSignMetaModal('edit', it);
+    });
+    topRow.appendChild(metaBtn);
 
     if (it.fromSd) {
       const delBtn = document.createElement('button');
@@ -1914,15 +2086,15 @@ function _renderSignsCatalogGrid() {
     }
 
     const metaRow = document.createElement('div');
-    metaRow.style.cssText = 'display:flex; width:100%; justify-content:space-between; align-items:center; margin-top:0.3rem; font-size:0.7rem; color:var(--text-muted); font-family:monospace;';
-    const slugSpan = document.createElement('span');
-    slugSpan.textContent = it.value;
-    metaRow.appendChild(slugSpan);
-    if (it.bytes) {
-      const szSpan = document.createElement('span');
-      szSpan.textContent = `${(Number(it.bytes) / 1024).toFixed(1)}K`;
-      metaRow.appendChild(szSpan);
-    }
+    metaRow.style.cssText = 'display:flex; width:100%; justify-content:space-between; align-items:center; gap:0.3rem; margin-top:0.32rem; font-size:0.68rem; color:var(--text-muted); font-family:monospace;';
+    const tagsSpan = document.createElement('span');
+    tagsSpan.style.cssText = 'overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
+    tagsSpan.textContent = tgs.map(x => '#' + x).join(' ');
+    metaRow.appendChild(tagsSpan);
+    const szSpan = document.createElement('span');
+    szSpan.style.flexShrink = '0';
+    szSpan.textContent = `${it.fromSd ? 'DISK' : 'ROM'}${it.bytes ? ` · ${(Number(it.bytes) / 1024).toFixed(1)}K` : ''}`;
+    metaRow.appendChild(szSpan);
 
     card.appendChild(topRow);
     card.appendChild(metaRow);
@@ -2034,7 +2206,7 @@ async function initSignsStudio() {
       carBtn.addEventListener('click', async () => {
         _signsUiState.carousel = !_signsUiState.carousel;
         _syncSignsDomFromState();
-        if (!_signsUiState.pinned && _signsUiState.carousel) {
+        if (_signsUiState.carousel) {
           const catTarget = (_signsUiState.selectedCat && _signsUiState.selectedCat !== 'all')
             ? `cat_${_signsUiState.selectedCat}`
             : 'random';
@@ -2047,7 +2219,7 @@ async function initSignsStudio() {
             _syncSignsDomFromState();
           } catch (_) {}
         } else {
-          _scheduleSignsLivePush({ carousel: _signsUiState.carousel });
+          _scheduleSignsLivePush({ carousel: false });
         }
       });
     }
@@ -2119,17 +2291,6 @@ async function initSignsStudio() {
       });
     }
 
-    document.querySelectorAll('.signs-cat-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        _signsUiState.selectedCat = btn.getAttribute('data-cat') || 'all';
-        document.querySelectorAll('.signs-cat-btn').forEach(b => {
-          const on = b.getAttribute('data-cat') === _signsUiState.selectedCat;
-          b.className = on ? 'btn btn-sm btn-primary signs-cat-btn' : 'btn btn-sm btn-secondary signs-cat-btn';
-        });
-        _renderSignsCatalogGrid();
-      });
-    });
-
     const searchEl = document.getElementById('signs-search-input');
     if (searchEl) {
       searchEl.addEventListener('input', () => {
@@ -2138,37 +2299,9 @@ async function initSignsStudio() {
       });
     }
 
-    const uploadInput = document.getElementById('signs-file-upload');
-    if (uploadInput) {
-      uploadInput.addEventListener('change', async () => {
-        const file = uploadInput.files && uploadInput.files[0];
-        uploadInput.value = '';
-        if (!file) return;
-        const rawSlug = file.name.replace(/\.vsg$/i, '').toLowerCase().replace(/[^a-z0-9_-]/g, '_');
-        try {
-          const buf = await file.arrayBuffer();
-          const res = await fetch(`/api/signs/upload?id=${encodeURIComponent(rawSlug || 'custom_sign')}`, {
-            method: 'POST',
-            headers: authHeaders({ 'Content-Type': 'application/octet-stream' }),
-            body: buf
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(data.message || data.error || `HTTP ${res.status}`);
-          invalidateCachedEndpoint('/api/signs');
-          const list = await API.get('/api/signs');
-          if (Array.isArray(list)) _signsUiState.catalog = list;
-          const savedId = data.id || rawSlug;
-          _signsUiState.selectedId = savedId;
-          _signsUiState.resolvedId = savedId;
-          await API.post('/api/signs/preempt', _collectSignsLivePayload({ id: savedId }));
-          _signsUiState.pinned = true;
-          _syncSignsDomFromState();
-          _renderSignsCatalogGrid();
-          window.showToast(`${t('signs_toast_uploaded', 'Binary .vsg sign saved to signs/ directory')}: ${savedId}`, 'success');
-        } catch (err) {
-          window.showToast(err.message || 'Failed to upload .vsg file', 'error');
-        }
-      });
+    const openUploadBtn = document.getElementById('btn-signs-open-upload');
+    if (openUploadBtn) {
+      openUploadBtn.addEventListener('click', () => _openSignMetaModal('upload'));
     }
 
     const syncBtn = document.getElementById('btn-signs-sync-gh');

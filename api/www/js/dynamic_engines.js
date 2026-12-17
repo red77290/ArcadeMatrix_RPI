@@ -525,9 +525,10 @@ export function formatOptLabel(fieldId, val, raw) {
   }
   if (fieldId === 'sign_id') {
     if (lower === 'random') return dict.opt_sign_random || "🎲 Random (All Signs)";
-    if (lower === 'cat_arcade_jp') return dict.opt_sign_cat_arcade_jp || "🏮 Tokyo Game Centers";
-    if (lower === 'cat_publishers') return dict.opt_sign_cat_publishers || "🕹️ Arcade & Publishers";
-    if (lower === 'cat_consoles') return dict.opt_sign_cat_consoles || "🎮 Consoles";
+    if (lower.startsWith('cat_')) {
+      const k = `opt_sign_${lower}`;
+      return dict[k] || `🏷️ ${raw || val.slice(4)}`;
+    }
   }
   if (fieldId === 'sign_mode_3d') {
     const smKey = `opt_sign_mode_${lower}`;

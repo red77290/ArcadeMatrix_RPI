@@ -397,10 +397,7 @@
             <h3 style="margin:0;">🗂️ <span data-i18n="signs_catalog_title">Vector Sign Catalog (.VSG) &amp; GitHub Sync</span></h3>
             <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
               <button type="button" id="btn-signs-sync-gh" class="btn btn-primary btn-sm" data-i18n="signs_btn_sync_gh">🔄 Sync GitHub Catalog (42 Signs)</button>
-              <label class="btn btn-secondary btn-sm" style="cursor:pointer; margin:0;">
-                <span data-i18n="signs_btn_upload_vsg">⬆ Upload .vsg</span>
-                <input type="file" id="signs-file-upload" accept=".vsg,application/octet-stream" style="display:none;">
-              </label>
+              <button type="button" id="btn-signs-open-upload" class="btn btn-secondary btn-sm" data-i18n="signs_btn_upload_vsg">⬆ Upload .vsg</button>
             </div>
           </div>
 
@@ -414,12 +411,7 @@
           <div id="signs-cube-dock" style="display:none; margin-bottom:0.85rem; padding:0.65rem 0.75rem; border-radius:10px; background:rgba(0,229,255,0.07); border:1px solid rgba(0,229,255,0.3);"></div>
 
           <div style="display:flex; align-items:center; justify-content:space-between; gap:0.65rem; flex-wrap:wrap; margin-bottom:0.85rem;">
-            <div id="signs-cat-pills" style="display:flex; flex-wrap:wrap; gap:0.35rem;">
-              <button type="button" class="btn btn-sm btn-primary signs-cat-btn" data-cat="all" data-i18n="signs_cat_all">All</button>
-              <button type="button" class="btn btn-sm btn-secondary signs-cat-btn" data-cat="arcade_jp" data-i18n="opt_sign_cat_arcade_jp">Tokyo Game Centers</button>
-              <button type="button" class="btn btn-sm btn-secondary signs-cat-btn" data-cat="publishers" data-i18n="opt_sign_cat_publishers">Arcade &amp; Publishers</button>
-              <button type="button" class="btn btn-sm btn-secondary signs-cat-btn" data-cat="consoles" data-i18n="opt_sign_cat_consoles">Consoles</button>
-            </div>
+            <div id="signs-cat-pills" style="display:flex; flex-wrap:wrap; gap:0.35rem;"></div>
             <input type="search" id="signs-search-input" class="input" style="max-width:260px;" data-i18n-placeholder="signs_search_ph" placeholder="Filter Mikado, SEGA, Cave, Nintendo…">
           </div>
 

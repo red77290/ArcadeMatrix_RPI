@@ -2013,6 +2013,7 @@ pub async fn run_server(config: Arc<Config>, port: u16) -> std::io::Result<()> {
             .service(crate::api::signs::delete_signs_preempt)
             .service(crate::api::signs::post_signs_live)
             .service(crate::api::signs::post_signs_upload)
+            .service(crate::api::signs::post_signs_meta)
             .service(crate::api::signs::delete_signs_file)
             .service(post_mqtt_install)
             .service(post_mqtt_logs)

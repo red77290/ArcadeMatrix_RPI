@@ -34,6 +34,7 @@ pub const SIGNS_DIR: &str = "signs";
 pub struct SignCatalogItem {
     pub id: String,
     pub category: String,
+    pub tags: String,
     pub label: String,
     pub bytes: usize,
     #[serde(rename = "fromSd")]
@@ -297,7 +298,7 @@ fn load_snapshot_from_path(path: &Path) -> Option<SignLiveSnapshot> {
 
 pub struct SignPreemptController {
     live: ArcSwap<SignLiveSnapshot>,
-    writer_lock: Mutex<(u32, Instant)>, // (carousel_salt, last_carousel_step)
+    writer_lock: Mutex<(u32, Instant, Option<String>)>, // (carousel_salt, last_carousel_step, carousel_tag_filter)
 }
 
 impl SignPreemptController {
@@ -307,9 +308,21 @@ impl SignPreemptController {
             load_snapshot_from_path(&signs_directory().join(SIGN_STATE_FILE)).unwrap_or_default();
         #[cfg(test)]
         let initial = SignLiveSnapshot::default();
+        let initial_filter = if initial.requested_id.len() > 4
+            && initial.requested_id[..4].eq_ignore_ascii_case("cat_")
+        {
+            let tag = sanitize_sign_slug(&initial.requested_id[4..]);
+            if tag.is_empty() {
+                None
+            } else {
+                Some(tag)
+            }
+        } else {
+            None
+        };
         Self {
             live: ArcSwap::from_pointee(initial),
-            writer_lock: Mutex::new((1, Instant::now())),
+            writer_lock: Mutex::new((1, Instant::now(), initial_filter)),
         }
     }
 
@@ -374,6 +387,16 @@ impl SignPreemptController {
 
         next.pinned = true;
         next.requested_id = target.to_string();
+        guard.2 = if target.len() > 4 && target[..4].eq_ignore_ascii_case("cat_") {
+            let tg = sanitize_sign_slug(&target[4..]);
+            if tg.is_empty() {
+                None
+            } else {
+                Some(tg)
+            }
+        } else {
+            None
+        };
         if let Some(p) = optional_physics {
             next.physics = p;
         }
@@ -483,16 +506,31 @@ impl SignPreemptController {
         guard.0 = guard.0.wrapping_add(1);
         let salt = guard.0;
 
-        let items = list_sign_catalog();
-        if items.is_empty() {
+        let all_items = list_sign_catalog();
+        let filtered: Vec<SignCatalogItem> = match guard.2.as_deref() {
+            Some(tag) => {
+                let m: Vec<SignCatalogItem> = all_items
+                    .iter()
+                    .filter(|it| tags_contain(&it.tags, tag))
+                    .cloned()
+                    .collect();
+                if m.is_empty() {
+                    all_items
+                } else {
+                    m
+                }
+            }
+            None => all_items,
+        };
+        if filtered.is_empty() {
             return;
         }
         let prev = self.live.load_full();
         let current_resolved = &prev.scene.resolved_id;
         let mut idx = 0usize;
-        for (i, it) in items.iter().enumerate() {
+        for (i, it) in filtered.iter().enumerate() {
             if it.id.eq_ignore_ascii_case(current_resolved) {
-                idx = (i + 1) % items.len();
+                idx = (i + 1) % filtered.len();
                 break;
             }
         }
@@ -501,9 +539,9 @@ impl SignPreemptController {
         } else {
             None
         };
-        if let Some(scene) = load_decoded_scene_with_cube(&items[idx].id, salt, cube_slice) {
+        if let Some(scene) = load_decoded_scene_with_cube(&filtered[idx].id, salt, cube_slice) {
             let mut next = (*prev).clone();
-            next.requested_id = items[idx].id.clone();
+            next.requested_id = filtered[idx].id.clone();
             next.ignite_seq = next.ignite_seq.wrapping_add(1);
             next.scene = Arc::new(scene);
             self.live.store(Arc::new(next));
@@ -511,22 +549,193 @@ impl SignPreemptController {
     }
 }
 
+pub const SIGN_TAGS_FILE: &str = "_tags.tsv";
+const SIGN_TAGS_TMP_FILE: &str = "_tags.tmp";
+
 pub fn sanitize_sign_slug(raw: &str) -> String {
+    let mut s = raw.trim();
+    if s.len() > 4 && s[s.len() - 4..].eq_ignore_ascii_case(".vsg") {
+        s = &s[..s.len() - 4];
+    }
     let mut out = String::with_capacity(48);
-    for ch in raw.trim().chars() {
-        if ch == '.' {
+    let mut prev_sep = true;
+    for ch in s.chars() {
+        if out.len() >= 47 {
             break;
         }
         let c = ch.to_ascii_lowercase();
-        if (c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-') && out.len() < 47
-        {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' {
             out.push(c);
+            prev_sep = false;
+        } else if matches!(c, '_' | ' ' | '.' | '\'' | '/' | '&') && !prev_sep {
+            out.push('_');
+            prev_sep = true;
         }
+    }
+    while out.ends_with('_') || out.ends_with('-') {
+        out.pop();
     }
     out
 }
 
-fn format_human_label_from_slug(slug: &str) -> String {
+pub fn sanitize_sign_label(raw: &str) -> String {
+    let mut out = String::with_capacity(40);
+    let mut leading = true;
+    for ch in raw.chars() {
+        if out.chars().count() >= 39 {
+            break;
+        }
+        if ch.is_control() || ch == '"' || ch == '\\' || ch == '\t' {
+            continue;
+        }
+        if leading && ch == ' ' {
+            continue;
+        }
+        leading = false;
+        out.push(ch);
+    }
+    out.trim_end().to_string()
+}
+
+pub fn sanitize_sign_tags(raw: &str) -> String {
+    let mut tokens: Vec<String> = Vec::new();
+    for part in raw.split(|c| c == ',' || c == ';' || c == '\r' || c == '\n') {
+        let mut tok = String::with_capacity(16);
+        for ch in part.trim().chars() {
+            if tok.len() >= 15 {
+                break;
+            }
+            let c = ch.to_ascii_lowercase();
+            if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-' {
+                tok.push(c);
+            } else if c == ' ' && !tok.is_empty() && !tok.ends_with('_') {
+                tok.push('_');
+            }
+        }
+        while tok.ends_with('_') || tok.ends_with('-') {
+            tok.pop();
+        }
+        if !tok.is_empty() && !tokens.iter().any(|t| t.eq_ignore_ascii_case(&tok)) {
+            tokens.push(tok);
+        }
+    }
+    let mut out = String::new();
+    for tok in tokens {
+        let add_len = if out.is_empty() { 0 } else { 1 } + tok.len();
+        if out.len() + add_len > 47 {
+            break;
+        }
+        if !out.is_empty() {
+            out.push(',');
+        }
+        out.push_str(&tok);
+    }
+    out
+}
+
+pub fn tags_contain(tags_csv: &str, target: &str) -> bool {
+    let needle = target.trim();
+    if needle.is_empty() {
+        return false;
+    }
+    tags_csv
+        .split(',')
+        .any(|tok| tok.trim().eq_ignore_ascii_case(needle))
+}
+
+pub fn first_tag(tags_csv: &str) -> String {
+    tags_csv
+        .split(',')
+        .map(str::trim)
+        .find(|t| !t.is_empty())
+        .unwrap_or("custom")
+        .to_string()
+}
+
+pub fn lookup_sign_meta_in_tsv(tsv: &str, slug: &str) -> Option<(String, String)> {
+    if slug.is_empty() {
+        return None;
+    }
+    for raw_line in tsv.lines() {
+        let line = raw_line.trim_end_matches(&['\r', '\n'][..]);
+        let mut cols = line.split('\t');
+        let Some(id) = cols.next() else { continue };
+        if !id.eq_ignore_ascii_case(slug) {
+            continue;
+        }
+        let col2 = cols.next().unwrap_or("");
+        if let Some(col3) = cols.next() {
+            return Some((sanitize_sign_label(col2), sanitize_sign_tags(col3)));
+        }
+        return Some((String::new(), sanitize_sign_tags(col2)));
+    }
+    None
+}
+
+pub fn upsert_sign_meta_in_tsv(tsv: &str, slug: &str, label: &str, tags: &str) -> String {
+    let clean_slug = sanitize_sign_slug(slug);
+    let clean_lbl = sanitize_sign_label(label);
+    let clean_tags = sanitize_sign_tags(tags);
+    let mut out = String::with_capacity(tsv.len() + 96);
+    for raw_line in tsv.lines() {
+        let line = raw_line.trim_end_matches(&['\r', '\n'][..]);
+        if line.is_empty() {
+            continue;
+        }
+        let id = line.split('\t').next().unwrap_or("");
+        if !clean_slug.is_empty() && id.eq_ignore_ascii_case(&clean_slug) {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    if !clean_slug.is_empty() && (!clean_lbl.is_empty() || !clean_tags.is_empty()) {
+        out.push_str(&clean_slug);
+        out.push('\t');
+        out.push_str(&clean_lbl);
+        out.push('\t');
+        out.push_str(&clean_tags);
+        out.push('\n');
+    }
+    out
+}
+
+pub fn save_sign_meta_to_disk(
+    raw_slug: &str,
+    raw_label: &str,
+    raw_tags: &str,
+) -> Result<(String, String, String, String), &'static str> {
+    let clean_slug = sanitize_sign_slug(raw_slug);
+    if clean_slug.is_empty() {
+        return Err("Invalid sign slug");
+    }
+    let clean_lbl = sanitize_sign_label(raw_label);
+    let clean_tags = sanitize_sign_tags(raw_tags);
+    let cat = first_tag(&clean_tags);
+
+    let dir = signs_directory();
+    if std::fs::create_dir_all(&dir).is_err() {
+        return Err("Failed to create signs directory");
+    }
+    let path = dir.join(SIGN_TAGS_FILE);
+    let tmp_path = dir.join(SIGN_TAGS_TMP_FILE);
+    let cur = std::fs::read_to_string(&path).unwrap_or_default();
+    let next = upsert_sign_meta_in_tsv(&cur, &clean_slug, &clean_lbl, &clean_tags);
+    if next.is_empty() {
+        let _ = std::fs::remove_file(&path);
+        return Ok((clean_slug, clean_lbl, cat, clean_tags));
+    }
+    if std::fs::write(&tmp_path, next.as_bytes()).is_err() {
+        return Err("Failed to write temporary tags file");
+    }
+    if std::fs::rename(&tmp_path, &path).is_err() {
+        let _ = std::fs::remove_file(&tmp_path);
+        return Err("Failed to commit tags file");
+    }
+    Ok((clean_slug, clean_lbl, cat, clean_tags))
+}
+
+pub fn format_human_label_from_slug(slug: &str) -> String {
     let mut out = String::with_capacity(slug.len() + 4);
     let mut cap_next = true;
     for ch in slug.chars() {
@@ -547,19 +756,39 @@ pub fn signs_directory() -> PathBuf {
     PathBuf::from(SIGNS_DIR)
 }
 
+fn apply_meta_override(tsv: &str, item: &mut SignCatalogItem) {
+    if let Some((lbl, tgs)) = lookup_sign_meta_in_tsv(tsv, &item.id) {
+        if !lbl.is_empty() {
+            item.label = lbl;
+        }
+        if !tgs.is_empty() {
+            item.tags = tgs;
+        }
+    }
+    if item.tags.is_empty() {
+        item.tags = "custom".to_string();
+    }
+    item.category = first_tag(&item.tags);
+}
+
 pub fn list_sign_catalog() -> Vec<SignCatalogItem> {
+    let dir = signs_directory();
+    let tags_tsv = std::fs::read_to_string(dir.join(SIGN_TAGS_FILE)).unwrap_or_default();
+
     let mut out = Vec::with_capacity(BUILTIN_VSG_SIGNS.len() + 8);
     for b in BUILTIN_VSG_SIGNS {
-        out.push(SignCatalogItem {
+        let mut item = SignCatalogItem {
             id: b.id.to_string(),
             category: b.category.to_string(),
+            tags: b.category.to_string(),
             label: b.label.to_string(),
             bytes: b.data.len(),
             from_sd: false,
-        });
+        };
+        apply_meta_override(&tags_tsv, &mut item);
+        out.push(item);
     }
 
-    let dir = signs_directory();
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for entry in entries.flatten().take(160) {
             let path = entry.path();
@@ -591,13 +820,16 @@ pub fn list_sign_catalog() -> Vec<SignCatalogItem> {
                 existing.bytes = meta_len;
                 existing.from_sd = true;
             } else {
-                out.push(SignCatalogItem {
+                let mut item = SignCatalogItem {
                     label: format_human_label_from_slug(&stem),
                     id: stem,
                     category: "custom".to_string(),
+                    tags: "custom".to_string(),
                     bytes: meta_len,
                     from_sd: true,
-                });
+                };
+                apply_meta_override(&tags_tsv, &mut item);
+                out.push(item);
             }
         }
     }
@@ -715,7 +947,7 @@ pub fn load_decoded_scene_with_cube(
         let matches: Vec<usize> = catalog
             .iter()
             .enumerate()
-            .filter(|(_, it)| it.category.eq_ignore_ascii_case(cat_name))
+            .filter(|(_, it)| tags_contain(&it.tags, cat_name))
             .map(|(i, _)| i)
             .collect();
         if !matches.is_empty() {
@@ -750,7 +982,7 @@ pub fn load_decoded_scene_with_cube(
     let mut pool: Vec<usize> = catalog
         .iter()
         .enumerate()
-        .filter(|(i, it)| *i != chosen_idx && it.category.eq_ignore_ascii_case(&category))
+        .filter(|(i, it)| *i != chosen_idx && tags_contain(&it.tags, &category))
         .map(|(i, _)| i)
         .collect();
     for i in 0..catalog.len() {
@@ -828,8 +1060,9 @@ pub fn delete_vsg_from_disk(raw_slug: &str) -> bool {
         return false;
     }
     let path = signs_directory().join(format!("{}.vsg", clean));
-    if Path::new(&path).is_file() {
-        std::fs::remove_file(path).is_ok()
+    if Path::new(&path).is_file() && std::fs::remove_file(path).is_ok() {
+        let _ = save_sign_meta_to_disk(&clean, "", "");
+        true
     } else {
         false
     }
@@ -1393,5 +1626,42 @@ mod tests {
             restored.physics.layer_mask,
             SIGN_LAYER_BODY | SIGN_LAYER_NEON
         );
+    }
+
+    #[test]
+    fn dynamic_sign_tags_and_tsv_round_trip() {
+        assert_eq!(
+            sanitize_sign_slug("  Dr. Pepper 1985.vsg"),
+            "dr_pepper_1985"
+        );
+        assert_eq!(sanitize_sign_slug("Coca-Cola"), "coca-cola");
+        assert_eq!(
+            sanitize_sign_label("  Coca-Cola \"Classic\"\t\n "),
+            "Coca-Cola Classic"
+        );
+        let tags = sanitize_sign_tags(" Brands, drinks ; BRANDS, Diner Food! ");
+        assert_eq!(tags, "brands,drinks,diner_food");
+        assert!(tags_contain(&tags, "drinks"));
+        assert!(tags_contain(&tags, "BRANDS"));
+        assert!(!tags_contain(&tags, "drink"));
+        assert_eq!(first_tag(&tags), "brands");
+
+        let tsv = upsert_sign_meta_in_tsv("", "coca_cola", "Coca-Cola", "Brands, Drinks");
+        let tsv = upsert_sign_meta_in_tsv(&tsv, "pepsi", "Pepsi", "drinks,vintage");
+        let tsv =
+            upsert_sign_meta_in_tsv(&tsv, "coca_cola", "Coca-Cola Classic", "brands,drinks,soda");
+        assert_eq!(
+            lookup_sign_meta_in_tsv(&tsv, "coca_cola"),
+            Some((
+                "Coca-Cola Classic".to_string(),
+                "brands,drinks,soda".to_string()
+            ))
+        );
+        assert_eq!(
+            lookup_sign_meta_in_tsv(&tsv, "pepsi"),
+            Some(("Pepsi".to_string(), "drinks,vintage".to_string()))
+        );
+        let tsv = upsert_sign_meta_in_tsv(&tsv, "pepsi", "", "");
+        assert_eq!(lookup_sign_meta_in_tsv(&tsv, "pepsi"), None);
     }
 }

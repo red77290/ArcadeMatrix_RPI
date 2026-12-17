@@ -7,8 +7,9 @@ use crate::engines::renderers::sign_vector::{
     SIGN_LAYER_FIBER, SIGN_LAYER_NEON, SIGN_LAYER_SWEEP, VSG_MAX_FILE_BYTES,
 };
 use crate::engines::sign::{
-    delete_vsg_from_disk, list_sign_catalog, sanitize_sign_slug, save_vsg_to_disk, signs_directory,
-    SignPreemptController,
+    delete_vsg_from_disk, first_tag, format_human_label_from_slug, list_sign_catalog,
+    sanitize_sign_label, sanitize_sign_slug, sanitize_sign_tags, save_sign_meta_to_disk,
+    save_vsg_to_disk, signs_directory, SignPreemptController,
 };
 use actix_web::{delete, get, post, web, HttpRequest, HttpResponse, Responder};
 use parking_lot::Mutex;
@@ -149,7 +150,7 @@ fn run_github_catalog_sync_worker() {
         }
     };
 
-    let mut rows: Vec<(String, u32, usize)> = Vec::with_capacity(48);
+    let mut rows: Vec<(String, u32, usize, String)> = Vec::with_capacity(48);
     for (idx, raw_line) in tsv_text.lines().enumerate() {
         let line = raw_line.trim();
         if line.is_empty() {
@@ -163,8 +164,12 @@ fn run_github_catalog_sync_worker() {
             let slug = sanitize_sign_slug(cols[0]);
             let expected_crc = u32::from_str_radix(cols[1].trim(), 16).unwrap_or(0);
             let bytes = cols[2].trim().parse::<usize>().unwrap_or(0);
+            let cat = cols
+                .get(3)
+                .map(|c| sanitize_sign_tags(c))
+                .unwrap_or_default();
             if !slug.is_empty() && bytes >= 28 {
-                rows.push((slug, expected_crc, bytes));
+                rows.push((slug, expected_crc, bytes, cat));
             }
         }
     }
@@ -179,7 +184,7 @@ fn run_github_catalog_sync_worker() {
     tele.completed.store(0, Ordering::Release);
 
     let mut ok_count = 0u16;
-    for (slug, expected_crc, expected_bytes) in rows {
+    for (slug, expected_crc, expected_bytes, cat) in rows {
         tele.set_meta(&slug, "");
         if expected_bytes >= 28
             && disk_sign_matches_crc_and_size(&slug, expected_crc, expected_bytes)
@@ -222,6 +227,9 @@ fn run_github_catalog_sync_worker() {
             tele.state.store(3, Ordering::Release);
             return;
         }
+        if !cat.is_empty() {
+            let _ = save_sign_meta_to_disk(&slug, "", &cat);
+        }
 
         ok_count += 1;
         tele.completed.store(ok_count, Ordering::Release);
@@ -235,17 +243,33 @@ fn run_github_catalog_sync_worker() {
 #[get("/api/signs")]
 pub async fn get_signs() -> impl Responder {
     let items = list_sign_catalog();
-    let mut arr = Vec::with_capacity(items.len() + 4);
+    let mut unique_tags: Vec<String> = Vec::new();
+    for it in &items {
+        for tok in it.tags.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+            let lower = tok.to_ascii_lowercase();
+            if !unique_tags.contains(&lower) {
+                unique_tags.push(lower);
+            }
+        }
+    }
+    unique_tags.sort();
+
+    let mut arr = Vec::with_capacity(items.len() + unique_tags.len() + 1);
     arr.push(json!({ "value": "random", "label": "Random (All Signs)", "preset": true }));
-    arr.push(json!({ "value": "cat_arcade_jp", "label": "Tokyo Game Centers", "preset": true }));
-    arr.push(json!({ "value": "cat_publishers", "label": "Arcade & Publishers", "preset": true }));
-    arr.push(json!({ "value": "cat_consoles", "label": "Consoles", "preset": true }));
+    for tg in &unique_tags {
+        arr.push(json!({
+            "value": format!("cat_{}", tg),
+            "label": format_human_label_from_slug(tg),
+            "preset": true,
+        }));
+    }
 
     for it in items {
         arr.push(json!({
             "value": it.id,
             "label": it.label,
             "category": it.category,
+            "tags": it.tags,
             "bytes": it.bytes,
             "fromSd": it.from_sd,
         }));
@@ -414,6 +438,9 @@ pub async fn post_signs_live(
 #[derive(Deserialize)]
 pub struct SignIdQuery {
     pub id: Option<String>,
+    pub name: Option<String>,
+    pub label: Option<String>,
+    pub tags: Option<String>,
 }
 
 #[post("/api/signs/upload")]
@@ -432,16 +459,71 @@ pub async fn post_signs_upload(
             "message": format!("Invalid VSG1 file size (28..{} B)", VSG_MAX_FILE_BYTES)
         }));
     }
-    let raw_id = query.id.as_deref().unwrap_or("custom_sign");
+    let raw_label = query
+        .name
+        .as_deref()
+        .or(query.label.as_deref())
+        .unwrap_or("");
+    let raw_tags = query.tags.as_deref().unwrap_or("");
+    let clean_label = sanitize_sign_label(raw_label);
+    let clean_tags = sanitize_sign_tags(raw_tags);
+    let raw_id = query
+        .id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(if !clean_label.is_empty() {
+            clean_label.as_str()
+        } else {
+            "custom_sign"
+        });
     match save_vsg_to_disk(raw_id, &body) {
         Ok(clean_slug) => {
+            if !clean_label.is_empty() || !clean_tags.is_empty() {
+                let _ = save_sign_meta_to_disk(&clean_slug, &clean_label, &clean_tags);
+            }
+            let cat = first_tag(&clean_tags);
             SignPreemptController::global().reload_active_if_matching(&clean_slug);
             HttpResponse::Ok().json(json!({
                 "status": "ok",
                 "id": clean_slug,
+                "label": clean_label,
+                "category": cat,
+                "tags": clean_tags,
                 "bytes": body.len(),
             }))
         }
+        Err(msg) => HttpResponse::BadRequest().json(json!({
+            "status": "error",
+            "message": msg,
+        })),
+    }
+}
+
+#[post("/api/signs/meta")]
+pub async fn post_signs_meta(
+    req: HttpRequest,
+    data: web::Data<AppState>,
+    body: web::Json<Value>,
+) -> impl Responder {
+    if let Err(e) = check_auth(&req, &data.config) {
+        return e;
+    }
+    let raw_id = body.get("id").and_then(Value::as_str).unwrap_or("");
+    let raw_label = body
+        .get("label")
+        .or_else(|| body.get("name"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let raw_tags = body.get("tags").and_then(Value::as_str).unwrap_or("");
+    match save_sign_meta_to_disk(raw_id, raw_label, raw_tags) {
+        Ok((id, label, category, tags)) => HttpResponse::Ok().json(json!({
+            "status": "ok",
+            "id": id,
+            "label": label,
+            "category": category,
+            "tags": tags,
+        })),
         Err(msg) => HttpResponse::BadRequest().json(json!({
             "status": "error",
             "message": msg,

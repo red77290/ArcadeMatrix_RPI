@@ -1807,10 +1807,6 @@ function _syncSignsDomFromState() {
   _renderSignsCubeDock();
 }
 
-function _signEsc(s) {
-  return String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-}
-
 function _signSlugify(s) {
   return String(s || '').replace(/\.vsg$/i, '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase().replace(/[^a-z0-9-]+/g, '_').replace(/^[_-]+|[_-]+$/g, '').slice(0, 39) || 'custom_sign';

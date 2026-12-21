@@ -1531,7 +1531,7 @@
         <div class="kpi-card">
           <div class="kpi-label" data-i18n="kpi_adoption">Latest Release Adoption</div>
           <div class="kpi-value" id="kpi-adoption-val">—</div>
-          <div class="kpi-sub" id="kpi-latest-ver">Latest: v4.5.1</div>
+          <div class="kpi-sub" id="kpi-latest-ver">Latest: v4.6.0</div>
         </div>
         <div class="kpi-card">
           <div class="kpi-label" data-i18n="kpi_arch">64-bit (aarch64) OS Share</div>
@@ -1875,8 +1875,58 @@
 
     const FALLBACK_POSTS = {
       project: "rpi",
-      latest_version: "v4.5.1",
+      latest_version: "v4.6.0",
       posts: [
+        {
+          version: "v4.6.0",
+          date: "2026-12-21",
+          channel: "stable",
+          tags: ["NEW", "FIX", "UI"],
+          media: "changelog/media/rpi-v16-locked.svg",
+          release_url: "https://github.com/red77290/ArcadeMatrix_RPI/releases/tag/v4.6.0",
+          title: {
+            en: "Vintage Signs v4.6.0: Dynamic Multi-Tags, Mobile Upload/Edit Modal, Auto-Saved State, Single/Double-Sided 3D & 256 KB VSG1",
+            fr: "Enseignes Vintage v4.6.0 : Tags Dynamiques, Popup Mobile Upload/Édition, Sauvegarde Auto, 3D Simple/Double-Face & VSG1 256 Ko",
+            es: "Rótulos Vintage v4.6.0: Etiquetas Dinámicas, Modal Móvil Subida/Edición, Guardado Automático, 3D Simple/Doble Cara y VSG1 256 KB"
+          },
+          summary: {
+            en: "Major Vintage Signs upgrade on Raspberry Pi in full parity with ESP32 v4.6.0: dynamic multi-tag catalog (signs/_tags.tsv) with tag-filtered carousels & cat_<tag> playlists, mobile Upload/Edit modal with auto-slug naming & 1-tap tag chips, reboot-safe auto-persisted global state (signs/state.json), Single/Double-Sided 3D toggle, SD delete button, 256 KB / 65K-vertex VSG1 limits, and pixel-perfect 3D side-wall depth sorting.",
+            fr: "Mise à jour majeure des Enseignes Vintage sur Raspberry Pi en parité complète avec l'ESP32 v4.6.0 : catalogue multi-tags dynamique (signs/_tags.tsv) avec carrousel filtré et playlists cat_<tag>, popup mobile Upload/Édition avec nommage auto et chips 1-clic, sauvegarde automatique globale (signs/state.json), rotation 3D Simple/Double-Face, suppression SD, limites VSG1 étendues à 256 Ko / 65K sommets et tri 3D sans Z-fighting.",
+            es: "Gran actualización de Rótulos Vintage en Raspberry Pi en paridad total con ESP32 v4.6.0: catálogo multietiqueta dinámico (signs/_tags.tsv) con carrusel filtrado y playlists cat_<tag>, modal móvil de Subida/Edición con renombrado automático y chips en 1 toque, estado global guardado automáticamente (signs/state.json), 3D Simple/Doble Cara, borrado en disco, límites VSG1 de 256 KB / 65K vértices y ordenación 3D sin Z-fighting."
+          },
+          before_after: {
+            before: {
+              en: "Signs used fixed arcade categories, live tweaks reset after reboot, mobile users had to rename .vsg files manually before upload, and dense 3D signs could show side-wall color Z-fighting.",
+              fr: "Les enseignes étaient limitées à des catégories arcade fixes, les réglages revenaient par défaut au redémarrage, il fallait renommer les fichiers .vsg manuellement sur mobile et certains logos 3D présentaient un mélange de couleurs en profondeur.",
+              es: "Los rótulos tenían categorías arcade fijas, los ajustes se perdían al reiniciar, había que renombrar manualmente los archivos .vsg en móvil y algunos rótulos 3D mostraban mezcla de colores en profundidad."
+            },
+            after: {
+              en: "Organize any custom SVG with open multi-tags, upload or edit name/tags directly from mobile, keep all global sign settings across reboots in signs/state.json, toggle Single/Double-Sided 3D, delete custom signs cleanly, and render ultra-dense 256 KB VSG1 signs with crisp 3D depth.",
+              fr: "Organisez n'importe quel SVG personnalisé avec des tags libres, importez ou renommez/re-taggez depuis votre mobile, conservez tous les réglages au redémarrage dans signs/state.json, basculez 3D Simple/Double-Face, supprimez vos enseignes en 1 clic et affichez des VSG1 jusqu'à 256 Ko avec une 3D impeccable.",
+              es: "Organiza cualquier SVG personalizado con etiquetas libres, sube o edita nombre/etiquetas desde el móvil, conserva todos los ajustes tras reiniciar en signs/state.json, alterna 3D Simple/Doble Cara, borra rótulos cómodamente y renderiza VSG1 de hasta 256 KB con profundidad 3D nítida."
+            }
+          },
+          highlights: {
+            en: [
+              "NEW — Dynamic Multi-Tag Catalog (`signs/_tags.tsv`) & Mobile Upload/Edit Modal (`🏷`): Custom tags, dynamic filter pills, tag-filtered live carousel, `cat_<tag>` rotation playlists, auto-generated `<slug>.vsg` filenames, 1-tap tag chips & `POST /api/signs/meta`.",
+              "NEW — Auto-Saved Global Sign State (`signs/state.json`): Atomically persists 3D mode, Double-Sided, physics sliders, optical layers, Cube 4 faces, carousel & pinned sign across reboots.",
+              "NEW — 256 KB VSG1 Limits, Single/Double-Sided 3D & SD Delete (`🗑`): Supports up to 256 KB / 255 layers / 65,535 vertices on Raspberry Pi, live Single/Double-Face 3D toggle, and per-card sign deletion (`DELETE /api/signs/file`).",
+              "FIX — Pixel-Perfect 3D Rendering & ES Module Fix: Deterministic 3D side-wall depth+layer sorting (zero Z-fighting), raised scanline hit limit to 128, and fixed duplicate `_signEsc` declaration in `app.js`."
+            ],
+            fr: [
+              "NEW — Catalogue Multi-Tags (`signs/_tags.tsv`) & Popup Mobile Upload/Édition (`🏷`) : Tags libres, filtres pills dynamiques, carrousel filtré par tag, playlists `cat_<tag>`, nommage auto `<slug>.vsg`, chips 1-clic et `POST /api/signs/meta`.",
+              "NEW — Sauvegarde Globale Auto (`signs/state.json`) : Persiste atomiquement mode 3D, Double-Face, sliders, couches optiques, faces Cube 4, carrousel et enseigne épinglée au redémarrage.",
+              "NEW — Limites VSG1 256 Ko, 3D Simple/Double-Face & Suppression (`🗑`) : Jusqu'à 256 Ko / 255 calques / 65 535 sommets sur Raspberry Pi, bascule 3D Simple/Double-Face en direct et suppression par carte (`DELETE /api/signs/file`).",
+              "FIX — Rendu 3D Parfait & Correctif Module ES : Tri déterministe profondeur+calque des flancs 3D (zéro Z-fighting), limite à 128 intersections par ligne et suppression du doublon `_signEsc` dans `app.js`."
+            ],
+            es: [
+              "NEW — Catálogo Multietiqueta (`signs/_tags.tsv`) y Modal Móvil (`🏷`): Etiquetas libres, filtros dinámicos, carrusel filtrado, playlists `cat_<tag>`, nombres automáticos `<slug>.vsg`, chips en 1 toque y `POST /api/signs/meta`.",
+              "NEW — Guardado Global Automático (`signs/state.json`): Persiste de forma atómica modo 3D, Doble Cara, sliders, capas ópticas, caras Cubo 4, carrusel y rótulo fijado tras reiniciar.",
+              "NEW — Límites VSG1 de 256 KB, 3D Simple/Doble Cara y Borrado (`🗑`): Hasta 256 KB / 255 capas / 65 535 vértices en Raspberry Pi, cambio 3D Simple/Doble Cara en vivo y borrado por tarjeta (`DELETE /api/signs/file`).",
+              "FIX — Renderizado 3D Perfecto y Módulo ES: Ordenación determinista profundidad+capa de paredes 3D (sin Z-fighting), límite de 128 intersecciones y eliminación de `_signEsc` duplicado en `app.js`."
+            ]
+          }
+        },
         {
           version: "v4.5.1",
           date: "2026-12-15",
@@ -2436,7 +2486,7 @@
           new_7d: 0,
           new_30d: 0,
           total_known: 0,
-          latest_version: "v4.5.1",
+          latest_version: "v4.6.0",
           latest_adoption_pct: 0,
           github_downloads_total: 0,
           github_latest_downloads: 0
@@ -2928,7 +2978,7 @@
       const totalKnown = Number(kpis.total_known || 0);
       const new30d = Number(kpis.new_30d || 0);
       const new7d = Number(kpis.new_7d || 0);
-      const latestVer = kpis.latest_version || "v4.5.1";
+      const latestVer = kpis.latest_version || "v4.6.0";
       const adoptionPct = Number(kpis.latest_adoption_pct || 0);
 
       document.getElementById("kpi-active-val").textContent = isLive ? String(active30d) : "—";

@@ -28,15 +28,16 @@ impl StockProvider for YahooFinanceProvider {
                                 "[Yahoo] Quote for {}: ${:.2} ({:.2}%)",
                                 symbol, price, change
                             );
-                            let img_url = format!(
-                                "https://financialmodelingprep.com/image-stock/{}.png",
-                                symbol.to_uppercase()
-                            );
-                            return Some((price, change, Some(img_url)));
+                            let is_crypto = Self::is_crypto_instrument(&json);
+                            let img_url = Self::build_logo_url(symbol, is_crypto);
+                            return Some((price, change, img_url));
                         }
                     }
                 } else {
                     tracing::warn!("[Yahoo] HTTP {} for {}", status.as_u16(), symbol);
+                    if status.as_u16() == 404 {
+                        break;
+                    }
                 }
             } else {
                 tracing::warn!("[Yahoo] Request failed for {} (network/DNS/TLS?)", symbol);
@@ -84,6 +85,9 @@ impl StockProvider for YahooFinanceProvider {
                     }
                 } else {
                     tracing::warn!("[Yahoo] History HTTP {} for {}", status.as_u16(), symbol);
+                    if status.as_u16() == 404 {
+                        break;
+                    }
                 }
             }
         }
@@ -93,6 +97,25 @@ impl StockProvider for YahooFinanceProvider {
 }
 
 impl YahooFinanceProvider {
+    pub fn is_crypto_instrument(json: &serde_json::Value) -> bool {
+        json["chart"]["result"]
+            .as_array()
+            .and_then(|arr| arr.first())
+            .and_then(|res| res["meta"]["instrumentType"].as_str())
+            .is_some_and(|t| t.eq_ignore_ascii_case("CRYPTOCURRENCY"))
+    }
+
+    pub fn build_logo_url(symbol: &str, is_crypto: bool) -> Option<String> {
+        let clean = symbol.trim();
+        if is_crypto || clean.is_empty() || clean.contains('-') {
+            return None;
+        }
+        Some(format!(
+            "https://financialmodelingprep.com/image-stock/{}.png",
+            clean.to_uppercase()
+        ))
+    }
+
     pub fn parse(json: &serde_json::Value) -> Option<(f64, f64)> {
         if let Some(arr) = json["chart"]["result"].as_array() {
             if let Some(result) = arr.first() {
@@ -153,6 +176,7 @@ mod tests {
             "chart": {
                 "result": [{
                     "meta": {
+                        "instrumentType": "EQUITY",
                         "regularMarketPrice": 150.25,
                         "previousClose": 148.00
                     }
@@ -162,6 +186,29 @@ mod tests {
         let (price, change) = YahooFinanceProvider::parse(&payload).unwrap();
         assert_eq!(price, 150.25);
         assert!((change - 1.52).abs() < 0.01);
+        assert!(!YahooFinanceProvider::is_crypto_instrument(&payload));
+        assert_eq!(
+            YahooFinanceProvider::build_logo_url("AAPL", false).as_deref(),
+            Some("https://financialmodelingprep.com/image-stock/AAPL.png")
+        );
+    }
+
+    #[test]
+    fn test_yahoo_crypto_instrument_skips_stock_logo() {
+        let payload = json!({
+            "chart": {
+                "result": [{
+                    "meta": {
+                        "instrumentType": "CRYPTOCURRENCY",
+                        "regularMarketPrice": 0.85,
+                        "previousClose": 0.80
+                    }
+                }]
+            }
+        });
+        assert!(YahooFinanceProvider::is_crypto_instrument(&payload));
+        assert_eq!(YahooFinanceProvider::build_logo_url("XNO-USD", true), None);
+        assert_eq!(YahooFinanceProvider::build_logo_url("XNO-USD", false), None);
     }
 
     #[test]

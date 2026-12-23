@@ -249,10 +249,13 @@ impl DashboardEngine {
         let shared_config = Arc::clone(&self.shared_config);
 
         thread::spawn(move || {
+            use crate::api::coingecko::CoinGeckoProvider;
             use crate::api::crypto_provider::CryptoProvider;
             use crate::api::stock_provider::StockProvider;
+            use std::collections::HashMap;
 
             let binance = crate::api::binance::BinanceProvider;
+            let coingecko = CoinGeckoProvider;
             let yahoo = crate::api::yahoo_finance::YahooFinanceProvider;
             let mut last_fetch = Instant::now() - Duration::from_secs(7200);
             let mut last_sys_metrics = Instant::now() - Duration::from_secs(10);
@@ -299,21 +302,65 @@ impl DashboardEngine {
                         .filter(|s| !s.is_empty())
                         .collect();
 
-                    let mut updated_markets = Vec::new();
+                    // Step 1: Try Binance for bare symbols (fast, no rate limit, covers major & alt cryptos)
+                    let mut binance_quotes: HashMap<String, (f64, f64)> = HashMap::new();
+                    let mut non_binance_bare: Vec<String> = Vec::new();
                     for sym in &syms {
                         if stop_token.load(Ordering::SeqCst) {
                             break;
                         }
                         market_widget::prefetch_market_icon_8x8(sym);
+                        if !is_explicit_yahoo_symbol(sym) {
+                            if let Some((price, change, _)) = binance.fetch_quote(sym) {
+                                binance_quotes.insert(sym.clone(), (price, change));
+                            } else {
+                                non_binance_bare.push(sym.clone());
+                            }
+                        }
+                    }
 
-                        // 1. Try Binance (Cryptos)
-                        let quote = binance
-                            .fetch_quote(sym)
-                            // 2. Try Yahoo Finance (Stocks / Alt Cryptos)
-                            .or_else(|| yahoo.fetch_quote(sym))
-                            .or_else(|| yahoo.fetch_quote(&format!("{}-USD", sym)));
+                    // Step 2: Single CoinGecko batch for bare symbols missed by Binance
+                    // (handles Binance-unlisted coins like KAS/ERG/zelcash and HTTP 451 geo-blocks)
+                    let cg_quotes =
+                        if !non_binance_bare.is_empty() && !stop_token.load(Ordering::SeqCst) {
+                            coingecko.fetch_quotes_batch(&non_binance_bare, "USD")
+                        } else {
+                            HashMap::new()
+                        };
 
-                        if let Some((price, change, _)) = quote {
+                    // Step 3: Query Yahoo Finance only for explicit Yahoo symbols and non-Top-250 bare symbols
+                    let mut updated_markets = Vec::new();
+                    for sym in &syms {
+                        if stop_token.load(Ordering::SeqCst) {
+                            break;
+                        }
+
+                        let binance_hit = binance_quotes.get(sym).copied();
+                        let cg_hit = cg_quotes.get(sym);
+
+                        let needs_yahoo = binance_hit.is_none()
+                            && (is_explicit_yahoo_symbol(sym)
+                                || !cg_hit.is_some_and(is_authoritative_crypto));
+
+                        let yahoo_hit = if needs_yahoo {
+                            yahoo.fetch_quote(sym).map(|(p, c, _)| (p, c))
+                        } else {
+                            None
+                        };
+
+                        let chosen =
+                            select_winning_market_quote(sym, binance_hit, cg_hit, yahoo_hit)
+                                .or_else(|| {
+                                    if !is_explicit_yahoo_symbol(sym) {
+                                        yahoo
+                                            .fetch_quote(&format!("{}-USD", sym))
+                                            .map(|(p, c, _)| (p, c))
+                                    } else {
+                                        None
+                                    }
+                                });
+
+                        if let Some((price, change)) = chosen {
                             updated_markets.push(MarketQuote {
                                 symbol: sym.clone(),
                                 price: price as f32,
@@ -1402,5 +1449,107 @@ fn register_dashboard_engine() -> EngineDescriptor {
             ],
         },
         factory: || -> Box<dyn Engine> { Box::new(DashboardEngine::new()) },
+    }
+}
+
+const CRYPTO_PRIORITY_RANK_LIMIT: u32 = 250;
+
+fn is_explicit_yahoo_symbol(sym: &str) -> bool {
+    sym.contains('-') || sym.contains('.') || sym.contains('^') || sym.contains('=')
+}
+
+fn is_authoritative_crypto(quote: &crate::api::coingecko::MarketQuoteData) -> bool {
+    quote.price > 0.0
+        && matches!(
+            quote.market_cap_rank,
+            Some(rank) if (1..=CRYPTO_PRIORITY_RANK_LIMIT).contains(&rank)
+        )
+}
+
+fn select_winning_market_quote(
+    sym: &str,
+    binance_hit: Option<(f64, f64)>,
+    cg_hit: Option<&crate::api::coingecko::MarketQuoteData>,
+    yahoo_hit: Option<(f64, f64)>,
+) -> Option<(f64, f64)> {
+    let explicit_yahoo = is_explicit_yahoo_symbol(sym);
+    if !explicit_yahoo {
+        if let Some(hit) = binance_hit {
+            return Some(hit);
+        }
+        if let Some(cg) = cg_hit.filter(|q| is_authoritative_crypto(q)) {
+            return Some((cg.price, cg.change_24h));
+        }
+    }
+    if let Some(hit) = yahoo_hit {
+        return Some(hit);
+    }
+    if !explicit_yahoo {
+        if let Some(cg) = cg_hit.filter(|q| q.price > 0.0) {
+            return Some((cg.price, cg.change_24h));
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod market_routing_tests {
+    use super::*;
+    use crate::api::coingecko::MarketQuoteData;
+
+    fn cg_quote(price: f64, rank: Option<u32>) -> MarketQuoteData {
+        MarketQuoteData {
+            price,
+            change_24h: 1.5,
+            image_url: None,
+            market_cap_rank: rank,
+            coin_id: None,
+        }
+    }
+
+    #[test]
+    fn test_explicit_yahoo_syntax_detection() {
+        assert!(is_explicit_yahoo_symbol("BTC-USD"));
+        assert!(is_explicit_yahoo_symbol("XNO-USD"));
+        assert!(is_explicit_yahoo_symbol("BRK.B"));
+        assert!(is_explicit_yahoo_symbol("^GSPC"));
+        assert!(!is_explicit_yahoo_symbol("BTC"));
+        assert!(!is_explicit_yahoo_symbol("XNO"));
+        assert!(!is_explicit_yahoo_symbol("NVDA"));
+    }
+
+    #[test]
+    fn test_dashboard_mixed_routing_matches_esp32_parity() {
+        // Top-250 crypto (TAO) wins over coincidental Yahoo ETF even when Binance is unavailable (451)
+        let tao_cg = cg_quote(420.0, Some(35));
+        assert_eq!(
+            select_winning_market_quote("TAO", None, Some(&tao_cg), Some((12.0, -0.5))),
+            Some((420.0, 1.5))
+        );
+
+        // Stock (META) wins over rank #950 Metadium token on CoinGecko
+        let meta_cg = cg_quote(0.03, Some(950));
+        assert_eq!(
+            select_winning_market_quote("META", None, Some(&meta_cg), Some((610.0, 0.9))),
+            Some((610.0, 0.9))
+        );
+
+        // Long-tail crypto (XNO #528) resolves via CoinGecko when Yahoo returns 404
+        let xno_cg = cg_quote(0.85, Some(528));
+        assert_eq!(
+            select_winning_market_quote("XNO", None, Some(&xno_cg), None),
+            Some((0.85, 1.5))
+        );
+
+        // Explicit Yahoo pair (XNO-USD) always routes to Yahoo
+        assert_eq!(
+            select_winning_market_quote(
+                "XNO-USD",
+                Some((0.99, 0.0)),
+                Some(&xno_cg),
+                Some((0.84, 3.0))
+            ),
+            Some((0.84, 3.0))
+        );
     }
 }

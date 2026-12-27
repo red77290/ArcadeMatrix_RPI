@@ -7,7 +7,8 @@ use crate::api::DayForecast;
 
 /// Draws `slide` into `img` with its left edge at `base_x` (a slide of the
 /// weather panorama, or a whole panel). Panels at least 256x64 get the
-/// three-column layout; everything else gets the 128x32 layout.
+/// three-column layout, 128x64 its own stacked layout; everything else gets
+/// the 128x32 layout.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_weather_page(
     img: &mut image::RgbaImage,
@@ -145,6 +146,69 @@ pub fn draw_weather_page(
                 base_x as i32 + ((mw as i32 - glcd_w(cond_txt, cond_sz)) / 2).max(1) + offset_x;
             canvas.text(cond_txt, cond_x, cond_y, cond_sz, color_desc);
         }
+    } else if mw >= 128 && mw < 256 && (64..96).contains(&mh) {
+        // --- 128x64: double-size icon left; day over the two temperatures in
+        // the right column; condition (or the NOW line 2) along the bottom ---
+        let icon_x = base_x as i32 + 4 + offset_x;
+        draw_icon_scaled(img, &slide.icon, icon_x, 4 + offset_y, 2);
+        let col_x = icon_x + 48 + 4;
+        let col_w = base_x as i32 + mw as i32 - 4 + offset_x - col_x;
+        let mut canvas = SlideCanvas::new(img, base_x as i32, mw as i32);
+
+        let label = fit_long_short(&slide.label_long, &slide.label, col_w);
+        canvas.text(
+            &label,
+            col_x + (col_w - glcd_w(&label, 1)) / 2,
+            4 + offset_y,
+            1,
+            color_label,
+        );
+
+        let row1 = slide.temp_min.as_str();
+        let row2 = slide.temp_max.as_str();
+        let ts = if glcd_w(row1, 2) <= col_w && (slide.is_now || glcd_w(row2, 2) <= col_w) {
+            2
+        } else {
+            1
+        };
+        if slide.is_now {
+            canvas.text(
+                row1,
+                col_x + (col_w - glcd_w(row1, ts)) / 2,
+                24 + offset_y,
+                ts,
+                color_morning,
+            );
+        } else {
+            canvas.text(
+                row1,
+                col_x + (col_w - glcd_w(row1, ts)) / 2,
+                16 + offset_y,
+                ts,
+                color_morning,
+            );
+            canvas.text(
+                row2,
+                col_x + (col_w - glcd_w(row2, ts)) / 2,
+                34 + offset_y,
+                ts,
+                color_afternoon,
+            );
+        }
+
+        let (bottom, color) = if slide.is_now {
+            (
+                fit_long_short(&slide.temp_max, &slide.now_line2_short, mw as i32 - 4),
+                color_afternoon,
+            )
+        } else {
+            (
+                fit_long_short(&slide.condition_long, &slide.condition, mw as i32 - 4),
+                color_desc,
+            )
+        };
+        let bx = base_x as i32 + (mw as i32 - glcd_w(&bottom, 1)) / 2 + offset_x;
+        canvas.text(&bottom, bx, 55 + offset_y, 1, color);
     } else if mw >= 256 && mh >= 64 {
         // --- 256x64: three columns, as the ESP32 `drawForecast` ---
         let margin = 8;

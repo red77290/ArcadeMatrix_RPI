@@ -319,34 +319,57 @@ impl DashboardEngine {
                         }
                     }
 
-                    // Step 2: Single CoinGecko batch for bare symbols missed by Binance
-                    // (handles Binance-unlisted coins like KAS/ERG/zelcash and HTTP 451 geo-blocks)
-                    let cg_quotes =
-                        if !non_binance_bare.is_empty() && !stop_token.load(Ordering::SeqCst) {
-                            coingecko.fetch_quotes_batch(&non_binance_bare, "USD")
-                        } else {
-                            HashMap::new()
-                        };
+                    // Step 2: Single CoinGecko GET for bare symbols missed by Binance
+                    // (no Pass-2 ID fallback here so stocks like NVDA/AAPL/META never burn extra quota)
+                    let mut cg_quotes = if !non_binance_bare.is_empty()
+                        && !stop_token.load(Ordering::SeqCst)
+                    {
+                        coingecko.fetch_quotes_batch_with_options(&non_binance_bare, "USD", false)
+                    } else {
+                        HashMap::new()
+                    };
 
                     // Step 3: Query Yahoo Finance only for explicit Yahoo symbols and non-Top-250 bare symbols
+                    let mut yahoo_quotes: HashMap<String, (f64, f64)> = HashMap::new();
+                    for sym in &syms {
+                        if stop_token.load(Ordering::SeqCst) {
+                            break;
+                        }
+                        let binance_hit = binance_quotes.get(sym).copied();
+                        let cg_hit = cg_quotes.get(sym);
+                        let needs_yahoo = binance_hit.is_none()
+                            && (is_explicit_yahoo_symbol(sym)
+                                || !cg_hit.is_some_and(is_authoritative_crypto));
+                        if needs_yahoo {
+                            if let Some((p, c, _)) = yahoo.fetch_quote(sym) {
+                                yahoo_quotes.insert(sym.clone(), (p, c));
+                            }
+                        }
+                    }
+
+                    // Step 4: Only if symbols remain unresolved across Binance, CoinGecko Pass 1, and Yahoo
+                    // (e.g. free-text CoinGecko IDs like "zelcash", "ergo", "bitcoin-cash", "shiba-inu"),
+                    // perform one CoinGecko /coins/markets?ids=... batch query.
+                    let cg_id_fallback = build_coingecko_id_fallback_list(
+                        &syms,
+                        &binance_quotes,
+                        &cg_quotes,
+                        &yahoo_quotes,
+                    );
+                    if !cg_id_fallback.is_empty() && !stop_token.load(Ordering::SeqCst) {
+                        for (k, v) in coingecko.fetch_quotes_by_ids(&cg_id_fallback, "USD") {
+                            cg_quotes.entry(k).or_insert(v);
+                        }
+                    }
+
                     let mut updated_markets = Vec::new();
                     for sym in &syms {
                         if stop_token.load(Ordering::SeqCst) {
                             break;
                         }
-
                         let binance_hit = binance_quotes.get(sym).copied();
                         let cg_hit = cg_quotes.get(sym);
-
-                        let needs_yahoo = binance_hit.is_none()
-                            && (is_explicit_yahoo_symbol(sym)
-                                || !cg_hit.is_some_and(is_authoritative_crypto));
-
-                        let yahoo_hit = if needs_yahoo {
-                            yahoo.fetch_quote(sym).map(|(p, c, _)| (p, c))
-                        } else {
-                            None
-                        };
+                        let yahoo_hit = yahoo_quotes.get(sym).copied();
 
                         let chosen =
                             select_winning_market_quote(sym, binance_hit, cg_hit, yahoo_hit)
@@ -1458,12 +1481,43 @@ fn is_explicit_yahoo_symbol(sym: &str) -> bool {
     sym.contains('-') || sym.contains('.') || sym.contains('^') || sym.contains('=')
 }
 
+fn is_strict_yahoo_only_symbol(sym: &str) -> bool {
+    if sym.contains('.') || sym.contains('^') || sym.contains('=') {
+        return true;
+    }
+    if let Some((_, suffix)) = sym.rsplit_once('-') {
+        return matches!(
+            suffix.to_ascii_uppercase().as_str(),
+            "USD" | "EUR" | "GBP" | "JPY" | "CAD" | "AUD" | "CHF" | "BTC" | "ETH"
+        );
+    }
+    false
+}
+
 fn is_authoritative_crypto(quote: &crate::api::coingecko::MarketQuoteData) -> bool {
     quote.price > 0.0
         && matches!(
             quote.market_cap_rank,
             Some(rank) if (1..=CRYPTO_PRIORITY_RANK_LIMIT).contains(&rank)
         )
+}
+
+fn build_coingecko_id_fallback_list(
+    syms: &[String],
+    binance_quotes: &std::collections::HashMap<String, (f64, f64)>,
+    cg_quotes: &std::collections::HashMap<String, crate::api::coingecko::MarketQuoteData>,
+    yahoo_quotes: &std::collections::HashMap<String, (f64, f64)>,
+) -> Vec<String> {
+    syms.iter()
+        .filter(|sym| {
+            !sym.is_empty()
+                && !is_strict_yahoo_only_symbol(sym)
+                && !binance_quotes.contains_key(*sym)
+                && !cg_quotes.get(*sym).is_some_and(|q| q.price > 0.0)
+                && !yahoo_quotes.contains_key(*sym)
+        })
+        .cloned()
+        .collect()
 }
 
 fn select_winning_market_quote(
@@ -1473,6 +1527,7 @@ fn select_winning_market_quote(
     yahoo_hit: Option<(f64, f64)>,
 ) -> Option<(f64, f64)> {
     let explicit_yahoo = is_explicit_yahoo_symbol(sym);
+    let strict_yahoo_only = is_strict_yahoo_only_symbol(sym);
     if !explicit_yahoo {
         if let Some(hit) = binance_hit {
             return Some(hit);
@@ -1484,7 +1539,7 @@ fn select_winning_market_quote(
     if let Some(hit) = yahoo_hit {
         return Some(hit);
     }
-    if !explicit_yahoo {
+    if !strict_yahoo_only {
         if let Some(cg) = cg_hit.filter(|q| q.price > 0.0) {
             return Some((cg.price, cg.change_24h));
         }
@@ -1496,6 +1551,7 @@ fn select_winning_market_quote(
 mod market_routing_tests {
     use super::*;
     use crate::api::coingecko::MarketQuoteData;
+    use std::collections::HashMap;
 
     fn cg_quote(price: f64, rank: Option<u32>) -> MarketQuoteData {
         MarketQuoteData {
@@ -1513,9 +1569,18 @@ mod market_routing_tests {
         assert!(is_explicit_yahoo_symbol("XNO-USD"));
         assert!(is_explicit_yahoo_symbol("BRK.B"));
         assert!(is_explicit_yahoo_symbol("^GSPC"));
+        assert!(is_explicit_yahoo_symbol("BITCOIN-CASH"));
         assert!(!is_explicit_yahoo_symbol("BTC"));
         assert!(!is_explicit_yahoo_symbol("XNO"));
         assert!(!is_explicit_yahoo_symbol("NVDA"));
+
+        assert!(is_strict_yahoo_only_symbol("BTC-USD"));
+        assert!(is_strict_yahoo_only_symbol("BRK.B"));
+        assert!(is_strict_yahoo_only_symbol("^GSPC"));
+        assert!(is_strict_yahoo_only_symbol("EURUSD=X"));
+        assert!(!is_strict_yahoo_only_symbol("BITCOIN-CASH"));
+        assert!(!is_strict_yahoo_only_symbol("SHIBA-INU"));
+        assert!(!is_strict_yahoo_only_symbol("ZELCASH"));
     }
 
     #[test]
@@ -1539,6 +1604,30 @@ mod market_routing_tests {
         assert_eq!(
             select_winning_market_quote("XNO", None, Some(&xno_cg), None),
             Some((0.85, 1.5))
+        );
+
+        // Hyphenated CoinGecko ID (BITCOIN-CASH) resolves via post-Yahoo CoinGecko ID fallback
+        let bch_cg = cg_quote(480.0, Some(18));
+        assert_eq!(
+            select_winning_market_quote("BITCOIN-CASH", None, Some(&bch_cg), None),
+            Some((480.0, 1.5))
+        );
+
+        // Post-Yahoo CoinGecko ID fallback skips resolved stocks/cryptos and strict Yahoo-only symbols
+        let syms: Vec<String> = ["BTC", "NVDA", "XNO", "ZELCASH", "BITCOIN-CASH", "BRK.B"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let mut bn = HashMap::new();
+        bn.insert("BTC".to_string(), (90000.0, 2.0));
+        let mut cg = HashMap::new();
+        cg.insert("XNO".to_string(), cg_quote(0.85, Some(528)));
+        let mut yh = HashMap::new();
+        yh.insert("NVDA".to_string(), (135.0, 1.2));
+        let fallback = build_coingecko_id_fallback_list(&syms, &bn, &cg, &yh);
+        assert_eq!(
+            fallback,
+            vec!["ZELCASH".to_string(), "BITCOIN-CASH".to_string()]
         );
 
         // Explicit Yahoo pair (XNO-USD) always routes to Yahoo

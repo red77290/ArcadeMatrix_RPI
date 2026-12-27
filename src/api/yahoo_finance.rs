@@ -107,7 +107,13 @@ impl YahooFinanceProvider {
 
     pub fn build_logo_url(symbol: &str, is_crypto: bool) -> Option<String> {
         let clean = symbol.trim();
-        if is_crypto || clean.is_empty() || clean.contains('-') {
+        if is_crypto
+            || clean.is_empty()
+            || clean.contains('-')
+            || clean.contains('^')
+            || clean.contains('=')
+            || clean.contains('.')
+        {
             return None;
         }
         Some(format!(
@@ -209,6 +215,13 @@ mod tests {
         assert!(YahooFinanceProvider::is_crypto_instrument(&payload));
         assert_eq!(YahooFinanceProvider::build_logo_url("XNO-USD", true), None);
         assert_eq!(YahooFinanceProvider::build_logo_url("XNO-USD", false), None);
+        assert_eq!(YahooFinanceProvider::build_logo_url("^GSPC", false), None);
+        assert_eq!(
+            YahooFinanceProvider::build_logo_url("EURUSD=X", false),
+            None
+        );
+        assert_eq!(YahooFinanceProvider::build_logo_url("MC.PA", false), None);
+        assert_eq!(YahooFinanceProvider::build_logo_url("BRK.B", false), None);
     }
 
     #[test]

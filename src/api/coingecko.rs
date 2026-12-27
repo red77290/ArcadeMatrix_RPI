@@ -65,20 +65,22 @@ impl CoinGeckoProvider {
         symbols: &[String],
         currency: &str,
     ) -> HashMap<String, MarketQuoteData> {
+        self.fetch_quotes_batch_with_options(symbols, currency, true)
+    }
+
+    pub fn fetch_quotes_batch_with_options(
+        &self,
+        symbols: &[String],
+        currency: &str,
+        allow_id_fallback: bool,
+    ) -> HashMap<String, MarketQuoteData> {
         let mut out: HashMap<String, MarketQuoteData> = HashMap::new();
         if symbols.is_empty() {
             return out;
         }
 
         let client = crate::core::memory::fast_http_client();
-        let vs_curr = {
-            let c = currency.trim().to_lowercase();
-            if c.is_empty() {
-                "usd".to_string()
-            } else {
-                c
-            }
-        };
+        let vs_curr = Self::normalize_currency(currency);
 
         let mut unique_upper: Vec<String> = Vec::with_capacity(symbols.len());
         for s in symbols {
@@ -136,7 +138,7 @@ impl CoinGeckoProvider {
             }
         }
 
-        if rate_limited {
+        if rate_limited || !allow_id_fallback {
             return out;
         }
 
@@ -146,94 +148,81 @@ impl CoinGeckoProvider {
             .filter(|s| !out.contains_key(*s))
             .cloned()
             .collect();
-
         if !missing.is_empty() {
-            let mut id_to_requested: HashMap<String, String> = HashMap::new();
-            let mut candidate_ids: Vec<String> = Vec::new();
-            for sym in &missing {
-                let cid = Self::resolve_cached_id(sym).unwrap_or_else(|| sym.to_lowercase());
-                if !cid.is_empty() && !id_to_requested.contains_key(&cid) {
-                    id_to_requested.insert(cid.clone(), sym.clone());
-                    candidate_ids.push(cid);
-                }
+            Self::fetch_ids_into(client, &missing, &vs_curr, &mut out);
+        }
+
+        out
+    }
+
+    pub fn fetch_quotes_by_ids(
+        &self,
+        symbols: &[String],
+        currency: &str,
+    ) -> HashMap<String, MarketQuoteData> {
+        let mut out: HashMap<String, MarketQuoteData> = HashMap::new();
+        if symbols.is_empty() {
+            return out;
+        }
+        let client = crate::core::memory::fast_http_client();
+        let vs_curr = Self::normalize_currency(currency);
+        Self::fetch_ids_into(client, symbols, &vs_curr, &mut out);
+        out
+    }
+
+    fn normalize_currency(currency: &str) -> String {
+        let c = currency.trim().to_lowercase();
+        if c.is_empty() {
+            "usd".to_string()
+        } else {
+            c
+        }
+    }
+
+    fn fetch_ids_into(
+        client: &reqwest::blocking::Client,
+        symbols: &[String],
+        vs_curr: &str,
+        out: &mut HashMap<String, MarketQuoteData>,
+    ) {
+        let mut id_to_requested: HashMap<String, String> = HashMap::new();
+        let mut candidate_ids: Vec<String> = Vec::new();
+        for raw in symbols {
+            let sym = raw.trim().to_uppercase();
+            if sym.is_empty() || out.contains_key(&sym) {
+                continue;
             }
+            let cid = Self::resolve_cached_id(&sym).unwrap_or_else(|| sym.to_lowercase());
+            if !cid.is_empty() && !id_to_requested.contains_key(&cid) {
+                id_to_requested.insert(cid.clone(), sym);
+                candidate_ids.push(cid);
+            }
+        }
+        if candidate_ids.is_empty() {
+            return;
+        }
 
-            if !candidate_ids.is_empty() {
-                let joined_ids = candidate_ids.join(",");
-                let ids_url = format!(
-                    "https://api.coingecko.com/api/v3/coins/markets?vs_currency={}&ids={}",
-                    vs_curr, joined_ids
-                );
-                if let Ok(res) = client.get(&ids_url).send() {
-                    let status = res.status();
-                    if status.as_u16() == 429 {
-                        rate_limited = true;
-                        tracing::warn!("[CoinGecko IDs] HTTP 429 rate limited");
-                    } else if status.is_success() {
-                        if let Ok(json) = res.json::<serde_json::Value>() {
-                            let parsed = Self::parse_primary_batch_by_ids(&json, &id_to_requested);
-                            for (req_key, data) in parsed {
-                                if let Some(ref cid) = data.coin_id {
-                                    Self::cache_symbol_id(&req_key, cid);
-                                }
-                                out.entry(req_key).or_insert(data);
-                            }
+        let joined_ids = candidate_ids.join(",");
+        let ids_url = format!(
+            "https://api.coingecko.com/api/v3/coins/markets?vs_currency={}&ids={}",
+            vs_curr, joined_ids
+        );
+        if let Ok(res) = client.get(&ids_url).send() {
+            let status = res.status();
+            if status.as_u16() == 429 {
+                tracing::warn!("[CoinGecko IDs] HTTP 429 rate limited");
+            } else if status.is_success() {
+                if let Ok(json) = res.json::<serde_json::Value>() {
+                    let parsed = Self::parse_primary_batch_by_ids(&json, &id_to_requested);
+                    for (req_key, data) in parsed {
+                        if let Some(ref cid) = data.coin_id {
+                            Self::cache_symbol_id(&req_key, cid);
                         }
-                    }
-                }
-
-                // Pass 3 (lightweight fallback): /simple/price for any still-missing IDs
-                if !rate_limited {
-                    let still_missing: Vec<(String, String)> = missing
-                        .iter()
-                        .filter(|s| !out.contains_key(*s))
-                        .map(|s| {
-                            let cid =
-                                Self::resolve_cached_id(s).unwrap_or_else(|| s.to_lowercase());
-                            (s.clone(), cid)
-                        })
-                        .filter(|(_, cid)| !cid.is_empty())
-                        .collect();
-
-                    if !still_missing.is_empty() {
-                        let simple_ids = still_missing
-                            .iter()
-                            .map(|(_, cid)| cid.as_str())
-                            .collect::<Vec<_>>()
-                            .join(",");
-                        let simple_url = format!(
-                            "https://api.coingecko.com/api/v3/simple/price?ids={}&vs_currencies={}&include_24hr_change=true",
-                            simple_ids, vs_curr
-                        );
-                        if let Ok(res) = client.get(&simple_url).send() {
-                            if res.status().is_success() {
-                                if let Ok(json) = res.json::<serde_json::Value>() {
-                                    for (sym, cid) in &still_missing {
-                                        if let Some((price, change)) =
-                                            Self::parse_simple(&json, cid, &vs_curr)
-                                        {
-                                            Self::cache_symbol_id(sym, cid);
-                                            out.insert(
-                                                sym.clone(),
-                                                MarketQuoteData {
-                                                    price,
-                                                    change_24h: change,
-                                                    image_url: None,
-                                                    market_cap_rank: None,
-                                                    coin_id: Some(cid.clone()),
-                                                },
-                                            );
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        out.entry(req_key).or_insert(data);
                     }
                 }
             }
         }
-
-        out
     }
 
     pub fn parse_primary(json: &serde_json::Value) -> Option<(f64, f64, Option<String>)> {
@@ -462,6 +451,7 @@ impl CryptoProvider for CoinGeckoProvider {
                     lower
                 );
                 let mut resolved: Option<String> = None;
+                let mut lookup_ok = false;
                 if let Ok(res) = client.get(&lookup_url).send() {
                     if res.status().as_u16() == 429 {
                         tracing::warn!(
@@ -471,16 +461,21 @@ impl CryptoProvider for CoinGeckoProvider {
                         return None;
                     }
                     if res.status().is_success() {
+                        lookup_ok = true;
                         if let Ok(json) = res.json::<serde_json::Value>() {
                             resolved = Self::parse_coin_id(&json, &upper);
                         }
                     }
                 }
+                if !lookup_ok {
+                    return None;
+                }
                 if let Some(id) = resolved {
                     Self::cache_symbol_id(&upper, &id);
                     id
                 } else {
-                    // Fallback to raw lowercased token so direct CoinGecko IDs (zelcash, ergo, nano) work.
+                    // Lookup returned HTTP 200 with no symbol match: fall back to raw lowercased
+                    // token so direct CoinGecko IDs (zelcash, ergo, nano) resolve on market_chart.
                     lower
                 }
             }

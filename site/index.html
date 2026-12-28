@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ArcadeMatrix Raspberry Pi — SD Images, Auto-Installer, Changelog &amp; Fleet Stats</title>
+  <link rel="icon" type="image/svg+xml" href="./logo.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
@@ -66,8 +67,8 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 0.6rem;
-      padding: 0.45rem 0.9rem;
+      gap: 0.55rem;
+      padding: 0.4rem 0.9rem 0.4rem 0.55rem;
       max-width: 100%;
       min-width: 0;
       border-radius: 999px;
@@ -80,6 +81,13 @@
       letter-spacing: 0.3px;
       text-align: center;
       overflow-wrap: anywhere;
+    }
+
+    .brand-logo-img {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      flex-shrink: 0;
     }
 
     .topbar-right {
@@ -1374,8 +1382,14 @@
 <body>
 
   <div class="topbar">
-    <div class="brand-pill">🍓 ARCADEMATRIX_RPI • RUST REAL-TIME HUB75</div>
+    <div class="brand-pill">
+      <img src="./logo.svg" class="brand-logo-img" width="24" height="24" alt="ArcadeMatrix Logo" />
+      <span>ARCADEMATRIX_RPI • RUST REAL-TIME HUB75</span>
+    </div>
     <div class="topbar-right">
+      <a class="gh-link" href="https://red77290.github.io/arcadematrix_sign_studio/" target="_blank" rel="noopener">
+        🪧 <span data-i18n="switch_studio">Sign Studio</span>
+      </a>
       <a class="portal-switch-link" href="https://red77290.github.io/ArcadeMatrix/" target="_blank" rel="noopener">
         ⚡ <span data-i18n="switch_esp32">ESP32 Web Installer Portal</span> →
       </a>
@@ -1659,6 +1673,7 @@
 
     const I18N = {
       en: {
+        switch_studio: "Sign Studio",
         switch_esp32: "ESP32 Web Installer Portal",
         hero_title: "ArcadeMatrix Raspberry Pi Portal",
         hero_sub: "Install via one-line script or pre-built SD Card images, explore visual release notes, and track RPi fleet version migrations.",
@@ -1730,6 +1745,7 @@
         tools_guide_cta: "How to install & use each tool (Beginner's Guide) →"
       },
       fr: {
+        switch_studio: "Sign Studio",
         switch_esp32: "Portail ESP32 Web Installer",
         hero_title: "Portail ArcadeMatrix Raspberry Pi",
         hero_sub: "Installez en une commande ou via les images carte SD prêtes à flasher, découvrez les nouveautés visuelles et suivez le parc RPi.",
@@ -1801,6 +1817,7 @@
         tools_guide_cta: "Comment installer & utiliser chaque outil (Guide Débutant) →"
       },
       es: {
+        switch_studio: "Sign Studio",
         switch_esp32: "Portal ESP32 Web Installer",
         hero_title: "Portal ArcadeMatrix Raspberry Pi",
         hero_sub: "Instala con un comando o imágenes SD precompiladas, explora las novedades visuales y sigue las migraciones de la flota RPi.",
